@@ -63,7 +63,6 @@ csStep acc =
         , Common.numberLiteral |> map (\t -> Loop (t :: acc))
         , csOperator |> map (\t -> Loop (t :: acc))
         , csPunctuation |> map (\t -> Loop (t :: acc))
-        , Common.upperIdentifier |> map (\n -> Loop (Token TypeName n :: acc))
         , csIdentOrKeyword |> map (\t -> Loop (t :: acc))
         , Common.whitespaceToken |> map (\t -> Loop (t :: acc))
         , Common.unknownChar |> map (\t -> Loop (t :: acc))
@@ -144,7 +143,15 @@ csIdentOrKeyword =
             else if Set.member name csBuiltins then
                 Token Builtin name
             else
-                Token Variable name
+                case String.uncons name of
+                    Just ( c, _ ) ->
+                        if Char.isUpper c then
+                            Token TypeName name
+                        else
+                            Token Variable name
+
+                    Nothing ->
+                        Token Variable name
         )
 
 

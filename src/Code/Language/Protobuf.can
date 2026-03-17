@@ -115,7 +115,7 @@ protoIdentOrKeyword =
 
 protoOperators : List String
 protoOperators =
-    [ "=", "." ]
+    [ "=", ".", ";" ]
 
 
 protoOperator : Parser Token
@@ -129,4 +129,4 @@ protoOperator =
 
 protoPunctuation : Parser Token
 protoPunctuation =
-    Common.punctuationOf "(){}[];,:"
+    Common.punctuationOf "(){}[],:"
