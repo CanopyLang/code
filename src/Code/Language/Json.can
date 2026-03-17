@@ -1,0 +1,117 @@
+module Code.Language.Json exposing (language, tokenize)
+
+
+{-| Tokenizer for JSON data. Simple but precise — handles strings,
+numbers, keywords (true/false/null), and structural punctuation.
+
+# Language
+@docs language, tokenize
+-}
+
+
+import Basics exposing (..)
+import Code.Language.Common as Common
+import Code.Token exposing (Token(..), TokenType(..))
+import List
+import Parser exposing (..)
+import Set exposing (Set)
+import String
+
+
+
+-- LANGUAGE
+
+
+{-| JSON language definition. -}
+language : { name : String, aliases : List String, tokenize : String -> List Token }
+language =
+    { name = "JSON"
+    , aliases = [ "json" ]
+    , tokenize = tokenize
+    }
+
+
+
+-- TOKENIZE
+
+
+{-| Tokenize JSON source code. -}
+tokenize : String -> List Token
+tokenize input =
+    case Parser.run tokenizer input of
+        Ok tokens ->
+            tokens
+
+        Err _ ->
+            [ Token Plain input ]
+
+
+tokenizer : Parser (List Token)
+tokenizer =
+    loop [] jsonStep |> map List.reverse
+
+
+jsonStep : List Token -> Parser (Step (List Token) (List Token))
+jsonStep acc =
+    oneOf
+        [ jsonProperty |> map (\ts -> Loop (List.reverse ts ++ acc))
+        , Common.doubleQuotedString |> map (\t -> Loop (t :: acc))
+        , Common.numberLiteral |> map (\t -> Loop (t :: acc))
+        , jsonKeyword |> map (\t -> Loop (t :: acc))
+        , jsonPunctuation |> map (\t -> Loop (t :: acc))
+        , Common.whitespaceToken |> map (\t -> Loop (t :: acc))
+        , Common.unknownChar |> map (\t -> Loop (t :: acc))
+        , succeed (Done acc) |. end
+        ]
+
+
+
+-- PROPERTIES
+
+
+jsonProperty : Parser (List Token)
+jsonProperty =
+    backtrackable
+        (succeed (\key ws ->
+            [ Token Property key ]
+                ++ (if String.isEmpty ws then [] else [ Token Whitespace ws ])
+                ++ [ Token Punctuation ":" ]
+        )
+            |= getChompedString
+                (succeed ()
+                    |. chompIf (\c -> c == '"')
+                    |. chompWhile (\c -> c /= '"')
+                    |. chompIf (\c -> c == '"')
+                )
+            |= getChompedString (chompWhile (\c -> c == ' ' || c == '\t' || c == '\n' || c == '\r'))
+            |. symbol ":"
+        )
+
+
+
+-- KEYWORDS
+
+
+jsonKeywords : Set String
+jsonKeywords =
+    Set.fromList [ "true", "false", "null" ]
+
+
+jsonKeyword : Parser Token
+jsonKeyword =
+    Common.lowerIdentifier
+        |> andThen (\name ->
+            if Set.member name jsonKeywords then
+                succeed (Token Keyword name)
+            else
+                problem ("not a JSON keyword: " ++ name)
+        )
+
+
+
+-- PUNCTUATION
+
+
+jsonPunctuation : Parser Token
+jsonPunctuation =
+    Common.punctuationOf "{}[],:"

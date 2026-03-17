@@ -1,0 +1,190 @@
+module Code.Language.Yaml exposing (language, tokenize)
+
+
+{-| Tokenizer for YAML data. Handles keys, anchors, aliases, tags,
+document markers, block scalars, and YAML-specific value types.
+
+# Language
+@docs language, tokenize
+-}
+
+
+import Basics exposing (..)
+import Char
+import Code.Language.Common as Common
+import Code.Token exposing (Token(..), TokenType(..))
+import List
+import Parser exposing (..)
+import Set exposing (Set)
+import String
+
+
+
+-- LANGUAGE
+
+
+{-| YAML language definition. -}
+language : { name : String, aliases : List String, tokenize : String -> List Token }
+language =
+    { name = "YAML"
+    , aliases = [ "yaml", "yml" ]
+    , tokenize = tokenize
+    }
+
+
+
+-- TOKENIZE
+
+
+{-| Tokenize YAML source code. -}
+tokenize : String -> List Token
+tokenize input =
+    case Parser.run tokenizer input of
+        Ok tokens ->
+            tokens
+
+        Err _ ->
+            [ Token Plain input ]
+
+
+tokenizer : Parser (List Token)
+tokenizer =
+    loop [] yamlStep |> map List.reverse
+
+
+yamlStep : List Token -> Parser (Step (List Token) (List Token))
+yamlStep acc =
+    oneOf
+        [ Common.cLineComment "#" |> map (\t -> Loop (t :: acc))
+        , Common.doubleQuotedString |> map (\t -> Loop (t :: acc))
+        , Common.singleQuotedString |> map (\t -> Loop (t :: acc))
+        , yamlDocumentMarker |> map (\t -> Loop (t :: acc))
+        , yamlTag |> map (\t -> Loop (t :: acc))
+        , yamlAnchor |> map (\t -> Loop (t :: acc))
+        , yamlAlias |> map (\t -> Loop (t :: acc))
+        , yamlKey |> map (\ts -> Loop (List.reverse ts ++ acc))
+        , Common.numberLiteral |> map (\t -> Loop (t :: acc))
+        , yamlOperator |> map (\t -> Loop (t :: acc))
+        , yamlPunctuation |> map (\t -> Loop (t :: acc))
+        , yamlIdentOrKeyword |> map (\t -> Loop (t :: acc))
+        , Common.whitespaceToken |> map (\t -> Loop (t :: acc))
+        , Common.unknownChar |> map (\t -> Loop (t :: acc))
+        , succeed (Done acc) |. end
+        ]
+
+
+
+-- DOCUMENT MARKERS
+
+
+yamlDocumentMarker : Parser Token
+yamlDocumentMarker =
+    oneOf
+        [ symbol "---" |> map (\_ -> Token MetaKeyword "---")
+        , symbol "..." |> map (\_ -> Token MetaKeyword "...")
+        ]
+
+
+
+-- TAGS
+
+
+yamlTag : Parser Token
+yamlTag =
+    getChompedString
+        (succeed ()
+            |. chompIf (\c -> c == '!')
+            |. chompWhile (\c -> c /= ' ' && c /= '\t' && c /= '\n' && c /= '\r')
+        )
+        |> map (\s -> Token MetaKeyword s)
+
+
+
+-- ANCHORS AND ALIASES
+
+
+yamlAnchor : Parser Token
+yamlAnchor =
+    getChompedString
+        (succeed ()
+            |. chompIf (\c -> c == '&')
+            |. chompIf (\c -> Char.isAlpha c || c == '_')
+            |. chompWhile (\c -> Char.isAlphaNum c || c == '_' || c == '-')
+        )
+        |> map (\s -> Token Attribute s)
+
+
+yamlAlias : Parser Token
+yamlAlias =
+    getChompedString
+        (succeed ()
+            |. chompIf (\c -> c == '*')
+            |. chompIf (\c -> Char.isAlpha c || c == '_')
+            |. chompWhile (\c -> Char.isAlphaNum c || c == '_' || c == '-')
+        )
+        |> map (\s -> Token Attribute s)
+
+
+
+-- KEYS
+
+
+yamlKey : Parser (List Token)
+yamlKey =
+    backtrackable
+        (succeed (\key ws ->
+            [ Token Property key ]
+                ++ (if String.isEmpty ws then [] else [ Token Whitespace ws ])
+                ++ [ Token Punctuation ":" ]
+        )
+            |= getChompedString
+                (succeed ()
+                    |. chompIf (\c -> Char.isAlpha c || c == '_' || c == '-')
+                    |. chompWhile (\c -> Char.isAlphaNum c || c == '_' || c == '-' || c == '.')
+                )
+            |= getChompedString (chompWhile (\c -> c == ' ' || c == '\t'))
+            |. symbol ":"
+        )
+
+
+
+-- KEYWORDS
+
+
+yamlKeywords : Set String
+yamlKeywords =
+    Set.fromList
+        [ "true", "false", "yes", "no", "on", "off", "null" ]
+
+
+yamlIdentOrKeyword : Parser Token
+yamlIdentOrKeyword =
+    getChompedString
+        (succeed ()
+            |. chompIf (\c -> Char.isAlpha c || c == '_')
+            |. chompWhile (\c -> Char.isAlphaNum c || c == '_' || c == '-')
+        )
+        |> map (\name ->
+            if Set.member name yamlKeywords then
+                Token Keyword name
+            else
+                Token Variable name
+        )
+
+
+
+-- OPERATORS
+
+
+yamlOperator : Parser Token
+yamlOperator =
+    Common.operatorOf [ ">", "|", "-" ]
+
+
+
+-- PUNCTUATION
+
+
+yamlPunctuation : Parser Token
+yamlPunctuation =
+    Common.punctuationOf "[]{},:"

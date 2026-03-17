@@ -1,0 +1,146 @@
+module Code.Language exposing
+    ( Language
+    , Tokenizer
+    , fromName
+    , registry
+    )
+
+
+{-| Language definitions and registry for syntax highlighting.
+Each language provides a tokenizer and metadata for lookup.
+
+# Types
+@docs Language, Tokenizer
+
+# Lookup
+@docs fromName, registry
+-}
+
+
+import Basics exposing (..)
+import Code.Language.Bash as Bash
+import Code.Language.C as C
+import Code.Language.Canopy as Canopy
+import Code.Language.Cpp as Cpp
+import Code.Language.CSharp as CSharp
+import Code.Language.Css as Css
+import Code.Language.Diff as Diff
+import Code.Language.Dockerfile as Dockerfile
+import Code.Language.Elixir as Elixir
+import Code.Language.Go as Go
+import Code.Language.GraphQL as GraphQL
+import Code.Language.Haskell as Haskell
+import Code.Language.Html as LangHtml
+import Code.Language.Ini as Ini
+import Code.Language.Java as Java
+import Code.Language.JavaScript as JavaScript
+import Code.Language.Json as Json
+import Code.Language.Kotlin as Kotlin
+import Code.Language.Lua as Lua
+import Code.Language.Makefile as Makefile
+import Code.Language.Markdown as Markdown
+import Code.Language.Php as Php
+import Code.Language.Protobuf as Protobuf
+import Code.Language.Python as Python
+import Code.Language.R as R
+import Code.Language.Regex as Regex
+import Code.Language.Ruby as Ruby
+import Code.Language.Rust as Rust
+import Code.Language.Scala as Scala
+import Code.Language.Sql as Sql
+import Code.Language.Swift as Swift
+import Code.Language.Toml as Toml
+import Code.Language.TypeScript as TypeScript
+import Code.Language.Xml as Xml
+import Code.Language.Yaml as Yaml
+import Code.Token exposing (Token)
+import List
+import Maybe exposing (Maybe(..))
+import String
+
+
+
+-- TYPES
+
+
+{-| A function that splits source code into a list of tokens. -}
+type alias Tokenizer =
+    String -> List Token
+
+
+{-| A language definition with name, aliases, and tokenizer. -}
+type alias Language =
+    { name : String
+    , aliases : List String
+    , tokenize : Tokenizer
+    }
+
+
+
+-- REGISTRY
+
+
+{-| All built-in languages. -}
+registry : List Language
+registry =
+    [ Canopy.language
+    , JavaScript.language
+    , TypeScript.language
+    , LangHtml.language
+    , Css.language
+    , Json.language
+    , Haskell.language
+    , Python.language
+    , Bash.language
+    , Sql.language
+    , Java.language
+    , C.language
+    , Cpp.language
+    , CSharp.language
+    , Go.language
+    , Rust.language
+    , Ruby.language
+    , Php.language
+    , Swift.language
+    , Kotlin.language
+    , Yaml.language
+    , Xml.language
+    , Markdown.language
+    , Diff.language
+    , Toml.language
+    , Dockerfile.language
+    , Lua.language
+    , R.language
+    , Elixir.language
+    , Scala.language
+    , GraphQL.language
+    , Regex.language
+    , Makefile.language
+    , Ini.language
+    , Protobuf.language
+    ]
+
+
+{-| Look up a language by name or alias (case-insensitive). -}
+fromName : String -> Maybe Language
+fromName name =
+    findLanguage (String.toLower name) registry
+
+
+findLanguage : String -> List Language -> Maybe Language
+findLanguage needle langs =
+    case langs of
+        [] ->
+            Nothing
+
+        lang :: rest ->
+            if matchesLanguage needle lang then
+                Just lang
+            else
+                findLanguage needle rest
+
+
+matchesLanguage : String -> Language -> Bool
+matchesLanguage needle lang =
+    String.toLower lang.name == needle
+        || List.any (\a -> String.toLower a == needle) lang.aliases

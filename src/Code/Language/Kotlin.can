@@ -1,0 +1,168 @@
+module Code.Language.Kotlin exposing (language, tokenize)
+
+
+{-| Tokenizer for Kotlin source code. Handles keywords, annotations with `@`
+prefix, operators, and Kotlin-specific syntax like nullable types and
+range operators.
+
+# Language
+@docs language, tokenize
+-}
+
+
+import Basics exposing (..)
+import Char
+import Code.Language.Common as Common
+import Code.Token exposing (Token(..), TokenType(..))
+import List
+import Parser exposing (..)
+import Set exposing (Set)
+
+
+
+-- LANGUAGE
+
+
+{-| Kotlin language definition. -}
+language : { name : String, aliases : List String, tokenize : String -> List Token }
+language =
+    { name = "Kotlin"
+    , aliases = [ "kotlin", "kt" ]
+    , tokenize = tokenize
+    }
+
+
+
+-- TOKENIZE
+
+
+{-| Tokenize Kotlin source code. -}
+tokenize : String -> List Token
+tokenize input =
+    case Parser.run tokenizer input of
+        Ok tokens ->
+            tokens
+
+        Err _ ->
+            [ Token Plain input ]
+
+
+tokenizer : Parser (List Token)
+tokenizer =
+    loop [] kotlinStep |> map List.reverse
+
+
+kotlinStep : List Token -> Parser (Step (List Token) (List Token))
+kotlinStep acc =
+    oneOf
+        [ Common.cLineComment "//" |> map (\t -> Loop (t :: acc))
+        , Common.cBlockComment "/*" "*/" |> map (\t -> Loop (t :: acc))
+        , Common.doubleQuotedString |> map (\t -> Loop (t :: acc))
+        , Common.singleQuotedString |> map (\t -> Loop (t :: acc))
+        , kotlinAnnotation |> map (\t -> Loop (t :: acc))
+        , Common.numberLiteral |> map (\t -> Loop (t :: acc))
+        , kotlinOperator |> map (\t -> Loop (t :: acc))
+        , kotlinPunctuation |> map (\t -> Loop (t :: acc))
+        , Common.upperIdentifier |> map (\n -> Loop (Token TypeName n :: acc))
+        , kotlinIdentOrKeyword |> map (\t -> Loop (t :: acc))
+        , Common.whitespaceToken |> map (\t -> Loop (t :: acc))
+        , Common.unknownChar |> map (\t -> Loop (t :: acc))
+        , succeed (Done acc) |. end
+        ]
+
+
+
+-- ANNOTATIONS
+
+
+kotlinAnnotation : Parser Token
+kotlinAnnotation =
+    getChompedString
+        (succeed ()
+            |. chompIf (\c -> c == '@')
+            |. chompIf (\c -> Char.isAlpha c || c == '_')
+            |. chompWhile (\c -> Char.isAlphaNum c || c == '_' || c == '.')
+        )
+        |> map (\s -> Token Attribute s)
+
+
+
+-- KEYWORDS
+
+
+kotlinKeywords : Set String
+kotlinKeywords =
+    Set.fromList
+        [ "abstract", "actual", "annotation", "as", "break", "by"
+        , "catch", "class", "companion", "const", "constructor"
+        , "continue", "crossinline", "data", "delegate", "do"
+        , "dynamic", "else", "enum", "expect", "external", "field"
+        , "file", "final", "finally", "for", "fun", "get", "if"
+        , "import", "in", "infix", "init", "inline", "inner"
+        , "interface", "internal", "is", "lateinit", "noinline"
+        , "object", "open", "operator", "out", "override", "package"
+        , "param", "private", "property", "protected", "public"
+        , "receiver", "reified", "return", "sealed", "set"
+        , "setparam", "super", "suspend", "tailrec", "this", "throw"
+        , "try", "typealias", "val", "var", "vararg", "when", "where"
+        , "while", "yield"
+        ]
+
+
+kotlinBuiltins : Set String
+kotlinBuiltins =
+    Set.fromList
+        [ "true", "false", "null", "it", "this", "super", "Any"
+        , "Unit", "Nothing", "Boolean", "Int", "Long", "Short"
+        , "Byte", "Float", "Double", "Char", "String", "Array"
+        , "List", "Map", "Set", "MutableList", "MutableMap"
+        , "MutableSet", "Pair", "Triple", "println", "print"
+        , "readLine", "TODO", "require", "check", "error", "assert"
+        , "listOf", "mapOf", "setOf", "mutableListOf", "arrayOf"
+        , "emptyList", "emptyMap", "emptySet"
+        ]
+
+
+kotlinIdentOrKeyword : Parser Token
+kotlinIdentOrKeyword =
+    getChompedString
+        (succeed ()
+            |. chompIf (\c -> Char.isAlpha c || c == '_')
+            |. chompWhile (\c -> Char.isAlphaNum c || c == '_')
+        )
+        |> map (\name ->
+            if Set.member name kotlinKeywords then
+                Token Keyword name
+            else if Set.member name kotlinBuiltins then
+                Token Builtin name
+            else
+                Token Variable name
+        )
+
+
+
+-- OPERATORS
+
+
+kotlinOperators : List String
+kotlinOperators =
+    [ "?:", "?.", "===", "!==", "==", "!=", ">=", "<="
+    , "&&", "||", "++", "--", "+=", "-=", "*=", "/=", "%="
+    , "..", "->", "=>", ">>", "<<", "::"
+    , ">", "<", "+", "-", "*", "/", "%"
+    , "&", "|", "^", "~", "!", "?", "=", "."
+    ]
+
+
+kotlinOperator : Parser Token
+kotlinOperator =
+    Common.operatorOf kotlinOperators
+
+
+
+-- PUNCTUATION
+
+
+kotlinPunctuation : Parser Token
+kotlinPunctuation =
+    Common.punctuationOf "(){}[];,:"

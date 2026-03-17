@@ -1,0 +1,175 @@
+module Code.Language.CSharp exposing (language, tokenize)
+
+
+{-| Tokenizer for C# source code. Handles keywords, XML doc comments,
+verbatim strings, attributes, LINQ, and async/await patterns.
+
+# Language
+@docs language, tokenize
+-}
+
+
+import Basics exposing (..)
+import Char
+import Code.Language.Common as Common
+import Code.Token exposing (Token(..), TokenType(..))
+import List
+import Parser exposing (..)
+import Set exposing (Set)
+
+
+
+-- LANGUAGE
+
+
+{-| C# language definition. -}
+language : { name : String, aliases : List String, tokenize : String -> List Token }
+language =
+    { name = "C#"
+    , aliases = [ "csharp", "cs" ]
+    , tokenize = tokenize
+    }
+
+
+
+-- TOKENIZE
+
+
+{-| Tokenize C# source code. -}
+tokenize : String -> List Token
+tokenize input =
+    case Parser.run tokenizer input of
+        Ok tokens ->
+            tokens
+
+        Err _ ->
+            [ Token Plain input ]
+
+
+tokenizer : Parser (List Token)
+tokenizer =
+    loop [] csStep |> map List.reverse
+
+
+csStep : List Token -> Parser (Step (List Token) (List Token))
+csStep acc =
+    oneOf
+        [ csDocComment |> map (\t -> Loop (t :: acc))
+        , Common.cLineComment "//" |> map (\t -> Loop (t :: acc))
+        , Common.cBlockComment "/*" "*/" |> map (\t -> Loop (t :: acc))
+        , csVerbatimString |> map (\t -> Loop (t :: acc))
+        , Common.doubleQuotedString |> map (\t -> Loop (t :: acc))
+        , Common.singleQuotedString |> map (\t -> Loop (t :: acc))
+        , Common.numberLiteral |> map (\t -> Loop (t :: acc))
+        , csOperator |> map (\t -> Loop (t :: acc))
+        , csPunctuation |> map (\t -> Loop (t :: acc))
+        , Common.upperIdentifier |> map (\n -> Loop (Token TypeName n :: acc))
+        , csIdentOrKeyword |> map (\t -> Loop (t :: acc))
+        , Common.whitespaceToken |> map (\t -> Loop (t :: acc))
+        , Common.unknownChar |> map (\t -> Loop (t :: acc))
+        , succeed (Done acc) |. end
+        ]
+
+
+
+-- DOC COMMENTS
+
+
+csDocComment : Parser Token
+csDocComment =
+    succeed identity
+        |. symbol "///"
+        |= getChompedString (chompUntilEndOr "\n")
+        |> map (\body -> Token DocComment ("///" ++ body))
+
+
+
+-- VERBATIM STRINGS
+
+
+csVerbatimString : Parser Token
+csVerbatimString =
+    succeed identity
+        |. symbol "@\""
+        |= getChompedString (chompUntil "\"")
+        |. symbol "\""
+        |> map (\body -> Token StringLiteral ("@\"" ++ body ++ "\""))
+
+
+
+-- KEYWORDS
+
+
+csKeywords : Set String
+csKeywords =
+    Set.fromList
+        [ "abstract", "as", "base", "bool", "break", "byte", "case"
+        , "catch", "char", "checked", "class", "const", "continue"
+        , "decimal", "default", "delegate", "do", "double", "else"
+        , "enum", "event", "explicit", "extern", "finally", "fixed"
+        , "float", "for", "foreach", "goto", "if", "implicit", "in"
+        , "int", "interface", "internal", "is", "lock", "long"
+        , "namespace", "new", "null", "object", "operator", "out"
+        , "override", "params", "private", "protected", "public"
+        , "readonly", "ref", "return", "sbyte", "sealed", "short"
+        , "sizeof", "stackalloc", "static", "string", "struct"
+        , "switch", "this", "throw", "try", "typeof", "uint", "ulong"
+        , "unchecked", "unsafe", "ushort", "using", "var", "virtual"
+        , "void", "volatile", "while", "yield", "async", "await"
+        , "dynamic", "nameof", "when", "and", "or", "not", "record"
+        , "init", "required", "with"
+        ]
+
+
+csBuiltins : Set String
+csBuiltins =
+    Set.fromList
+        [ "true", "false", "Console", "String", "Int32", "Boolean"
+        , "Double", "Object", "List", "Dictionary", "Task", "Func"
+        , "Action", "Tuple", "IEnumerable", "Nullable", "DateTime"
+        , "Guid", "Math", "Linq", "Exception"
+        ]
+
+
+csIdentOrKeyword : Parser Token
+csIdentOrKeyword =
+    getChompedString
+        (succeed ()
+            |. chompIf (\c -> Char.isAlpha c || c == '_')
+            |. chompWhile (\c -> Char.isAlphaNum c || c == '_')
+        )
+        |> map (\name ->
+            if Set.member name csKeywords then
+                Token Keyword name
+            else if Set.member name csBuiltins then
+                Token Builtin name
+            else
+                Token Variable name
+        )
+
+
+
+-- OPERATORS
+
+
+csOperators : List String
+csOperators =
+    [ "??=", "?..", "==", "!=", ">=", "<=", "&&", "||", "??", "?."
+    , "=>", "++", "--", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^="
+    , ">>", "<<", ">", "<", "+", "-", "*", "/", "%"
+    , "&", "|", "^", "~", "!", "?", "=", "."
+    ]
+
+
+csOperator : Parser Token
+csOperator =
+    Common.operatorOf csOperators
+
+
+
+-- PUNCTUATION
+
+
+csPunctuation : Parser Token
+csPunctuation =
+    Common.punctuationOf "(){}[];,:"

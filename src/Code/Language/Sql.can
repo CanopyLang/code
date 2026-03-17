@@ -1,0 +1,142 @@
+module Code.Language.Sql exposing (language, tokenize)
+
+
+{-| Tokenizer for SQL. Handles standard SQL keywords, string literals,
+comments, numeric literals, and common operators.
+
+# Language
+@docs language, tokenize
+-}
+
+
+import Basics exposing (..)
+import Char
+import Code.Language.Common as Common
+import Code.Token exposing (Token(..), TokenType(..))
+import List
+import Parser exposing (..)
+import Set exposing (Set)
+import String
+
+
+
+-- LANGUAGE
+
+
+{-| SQL language definition. -}
+language : { name : String, aliases : List String, tokenize : String -> List Token }
+language =
+    { name = "SQL"
+    , aliases = [ "sql" ]
+    , tokenize = tokenize
+    }
+
+
+
+-- TOKENIZE
+
+
+{-| Tokenize SQL source code. -}
+tokenize : String -> List Token
+tokenize input =
+    case Parser.run tokenizer input of
+        Ok tokens ->
+            tokens
+
+        Err _ ->
+            [ Token Plain input ]
+
+
+tokenizer : Parser (List Token)
+tokenizer =
+    loop [] sqlStep |> map List.reverse
+
+
+sqlStep : List Token -> Parser (Step (List Token) (List Token))
+sqlStep acc =
+    oneOf
+        [ Common.cLineComment "--" |> map (\t -> Loop (t :: acc))
+        , Common.cBlockComment "/*" "*/" |> map (\t -> Loop (t :: acc))
+        , Common.singleQuotedString |> map (\t -> Loop (t :: acc))
+        , Common.numberLiteral |> map (\t -> Loop (t :: acc))
+        , sqlOperator |> map (\t -> Loop (t :: acc))
+        , sqlPunctuation |> map (\t -> Loop (t :: acc))
+        , sqlIdentOrKeyword |> map (\t -> Loop (t :: acc))
+        , Common.whitespaceToken |> map (\t -> Loop (t :: acc))
+        , Common.unknownChar |> map (\t -> Loop (t :: acc))
+        , succeed (Done acc) |. end
+        ]
+
+
+
+-- KEYWORDS
+
+
+sqlKeywords : Set String
+sqlKeywords =
+    Set.fromList
+        [ "select", "from", "where", "and", "or", "not", "in", "is"
+        , "null", "as", "on", "join", "inner", "outer", "left", "right"
+        , "cross", "full", "group", "by", "order", "having", "limit"
+        , "offset", "union", "all", "distinct", "insert", "into"
+        , "values", "update", "set", "delete", "create", "table"
+        , "alter", "drop", "index", "view", "if", "exists", "primary"
+        , "key", "foreign", "references", "constraint", "default"
+        , "check", "unique", "not", "between", "like", "case", "when"
+        , "then", "else", "end", "cast", "begin", "commit", "rollback"
+        , "transaction", "with", "recursive", "asc", "desc", "true", "false"
+        ]
+
+
+sqlBuiltins : Set String
+sqlBuiltins =
+    Set.fromList
+        [ "count", "sum", "avg", "min", "max", "coalesce", "nullif"
+        , "upper", "lower", "trim", "length", "substring", "concat"
+        , "now", "current_date", "current_time", "current_timestamp"
+        , "int", "integer", "varchar", "text", "boolean", "date"
+        , "timestamp", "decimal", "numeric", "float", "double", "serial"
+        , "bigint", "smallint", "char", "blob", "json", "uuid"
+        ]
+
+
+sqlIdentOrKeyword : Parser Token
+sqlIdentOrKeyword =
+    getChompedString
+        (succeed ()
+            |. chompIf (\c -> Char.isAlpha c || c == '_')
+            |. chompWhile (\c -> Char.isAlphaNum c || c == '_')
+        )
+        |> map (\name ->
+            if Set.member (String.toLower name) sqlKeywords then
+                Token Keyword name
+            else if Set.member (String.toLower name) sqlBuiltins then
+                Token Builtin name
+            else
+                Token Variable name
+        )
+
+
+
+-- OPERATORS
+
+
+sqlOperators : List String
+sqlOperators =
+    [ "<>", "!=", ">=", "<=", "||", "::"
+    , ">", "<", "=", "+", "-", "*", "/", "%", "."
+    ]
+
+
+sqlOperator : Parser Token
+sqlOperator =
+    Common.operatorOf sqlOperators
+
+
+
+-- PUNCTUATION
+
+
+sqlPunctuation : Parser Token
+sqlPunctuation =
+    Common.punctuationOf "()[];,"

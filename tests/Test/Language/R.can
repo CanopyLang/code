@@ -1,0 +1,160 @@
+module Test.Language.R exposing (main, tests)
+
+{-| Tests for the R language tokenizer. -}
+
+import Basics exposing (..)
+import Code.Language.R as R
+import Code.Token exposing (Token(..), TokenType(..), concatTokens)
+import Expect
+import List
+import Test exposing (..)
+
+
+main : Test
+main =
+    tests
+
+
+tests : Test
+tests =
+    describe "Code.Language.R"
+        [ keywordTests
+        , stringTests
+        , commentTests
+        , operatorTests
+        , roundtripTests
+        ]
+
+
+
+-- HELPERS
+
+
+hasToken : TokenType -> String -> List Token -> Bool
+hasToken ttype text tokens =
+    List.any (\(Token t s) -> t == ttype && s == text) tokens
+
+
+
+-- KEYWORD TESTS
+
+
+keywordTests : Test
+keywordTests =
+    describe "keywords"
+        [ test "function is a keyword" <|
+            \() ->
+                R.tokenize "function"
+                    |> hasToken Keyword "function"
+                    |> Expect.equal True
+        , test "if is a keyword" <|
+            \() ->
+                R.tokenize "if"
+                    |> hasToken Keyword "if"
+                    |> Expect.equal True
+        , test "for is a keyword" <|
+            \() ->
+                R.tokenize "for"
+                    |> hasToken Keyword "for"
+                    |> Expect.equal True
+        , test "while is a keyword" <|
+            \() ->
+                R.tokenize "while"
+                    |> hasToken Keyword "while"
+                    |> Expect.equal True
+        , test "return is a keyword" <|
+            \() ->
+                R.tokenize "return"
+                    |> hasToken Keyword "return"
+                    |> Expect.equal True
+        , test "print is a builtin" <|
+            \() ->
+                R.tokenize "print"
+                    |> hasToken Builtin "print"
+                    |> Expect.equal True
+        ]
+
+
+
+-- STRING TESTS
+
+
+stringTests : Test
+stringTests =
+    describe "strings"
+        [ test "double quoted string" <|
+            \() ->
+                R.tokenize "\"hello\""
+                    |> hasToken StringLiteral "\"hello\""
+                    |> Expect.equal True
+        , test "single quoted string" <|
+            \() ->
+                R.tokenize "'hello'"
+                    |> hasToken StringLiteral "'hello'"
+                    |> Expect.equal True
+        ]
+
+
+
+-- COMMENT TESTS
+
+
+commentTests : Test
+commentTests =
+    describe "comments"
+        [ test "hash comment" <|
+            \() ->
+                R.tokenize "# comment"
+                    |> hasToken Comment "# comment"
+                    |> Expect.equal True
+        , test "comment after code" <|
+            \() ->
+                R.tokenize "x # note"
+                    |> hasToken Comment "# note"
+                    |> Expect.equal True
+        ]
+
+
+
+-- OPERATOR TESTS
+
+
+operatorTests : Test
+operatorTests =
+    describe "operators"
+        [ test "<- is an operator" <|
+            \() ->
+                R.tokenize "<-"
+                    |> hasToken Operator "<-"
+                    |> Expect.equal True
+        , test "== is an operator" <|
+            \() ->
+                R.tokenize "=="
+                    |> hasToken Operator "=="
+                    |> Expect.equal True
+        ]
+
+
+
+-- ROUNDTRIP TESTS
+
+
+roundtripTests : Test
+roundtripTests =
+    describe "roundtrip"
+        [ test "assignment roundtrips" <|
+            \() ->
+                let source = "x <- 42"
+                in concatTokens (R.tokenize source)
+                    |> Expect.equal source
+        , test "function definition roundtrips" <|
+            \() ->
+                let source = "function(x) { x + 1 }"
+                in concatTokens (R.tokenize source)
+                    |> Expect.equal source
+        , test "for loop roundtrips" <|
+            \() ->
+                let source = "for (i in 1:10) { print(i) }"
+                in concatTokens (R.tokenize source)
+                    |> Expect.equal source
+        ]

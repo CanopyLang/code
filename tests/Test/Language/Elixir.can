@@ -1,0 +1,176 @@
+module Test.Language.Elixir exposing (main, tests)
+
+{-| Tests for the Elixir language tokenizer. -}
+
+import Basics exposing (..)
+import Code.Language.Elixir as Elixir
+import Code.Token exposing (Token(..), TokenType(..), concatTokens)
+import Expect
+import List
+import Test exposing (..)
+
+
+main : Test
+main =
+    tests
+
+
+tests : Test
+tests =
+    describe "Code.Language.Elixir"
+        [ keywordTests
+        , stringTests
+        , commentTests
+        , operatorTests
+        , atomTests
+        , roundtripTests
+        ]
+
+
+
+-- HELPERS
+
+
+hasToken : TokenType -> String -> List Token -> Bool
+hasToken ttype text tokens =
+    List.any (\(Token t s) -> t == ttype && s == text) tokens
+
+
+
+-- KEYWORD TESTS
+
+
+keywordTests : Test
+keywordTests =
+    describe "keywords"
+        [ test "def is a keyword" <|
+            \() ->
+                Elixir.tokenize "def"
+                    |> hasToken Keyword "def"
+                    |> Expect.equal True
+        , test "defmodule is a keyword" <|
+            \() ->
+                Elixir.tokenize "defmodule"
+                    |> hasToken Keyword "defmodule"
+                    |> Expect.equal True
+        , test "do is a keyword" <|
+            \() ->
+                Elixir.tokenize "do"
+                    |> hasToken Keyword "do"
+                    |> Expect.equal True
+        , test "end is a keyword" <|
+            \() ->
+                Elixir.tokenize "end"
+                    |> hasToken Keyword "end"
+                    |> Expect.equal True
+        , test "if is a keyword" <|
+            \() ->
+                Elixir.tokenize "if"
+                    |> hasToken Keyword "if"
+                    |> Expect.equal True
+        , test "true is a builtin" <|
+            \() ->
+                Elixir.tokenize "true"
+                    |> hasToken Builtin "true"
+                    |> Expect.equal True
+        ]
+
+
+
+-- STRING TESTS
+
+
+stringTests : Test
+stringTests =
+    describe "strings"
+        [ test "double quoted string" <|
+            \() ->
+                Elixir.tokenize "\"hello\""
+                    |> hasToken StringLiteral "\"hello\""
+                    |> Expect.equal True
+        , test "single quoted charlist" <|
+            \() ->
+                Elixir.tokenize "'hello'"
+                    |> hasToken StringLiteral "'hello'"
+                    |> Expect.equal True
+        ]
+
+
+
+-- COMMENT TESTS
+
+
+commentTests : Test
+commentTests =
+    describe "comments"
+        [ test "hash comment" <|
+            \() ->
+                Elixir.tokenize "# comment"
+                    |> hasToken Comment "# comment"
+                    |> Expect.equal True
+        , test "comment after code" <|
+            \() ->
+                Elixir.tokenize "x # note"
+                    |> hasToken Comment "# note"
+                    |> Expect.equal True
+        ]
+
+
+
+-- OPERATOR TESTS
+
+
+operatorTests : Test
+operatorTests =
+    describe "operators"
+        [ test "|> is an operator" <|
+            \() ->
+                Elixir.tokenize "|>"
+                    |> hasToken Operator "|>"
+                    |> Expect.equal True
+        , test "== is an operator" <|
+            \() ->
+                Elixir.tokenize "=="
+                    |> hasToken Operator "=="
+                    |> Expect.equal True
+        ]
+
+
+
+-- ATOM TESTS
+
+
+atomTests : Test
+atomTests =
+    describe "atoms"
+        [ test ":atom is an Attribute" <|
+            \() ->
+                Elixir.tokenize ":atom"
+                    |> hasToken Attribute ":atom"
+                    |> Expect.equal True
+        ]
+
+
+
+-- ROUNDTRIP TESTS
+
+
+roundtripTests : Test
+roundtripTests =
+    describe "roundtrip"
+        [ test "defmodule roundtrips" <|
+            \() ->
+                let source = "defmodule Foo do end"
+                in concatTokens (Elixir.tokenize source)
+                    |> Expect.equal source
+        , test "pipe operator roundtrips" <|
+            \() ->
+                let source = "x |> Enum.map(fn n -> n * 2 end)"
+                in concatTokens (Elixir.tokenize source)
+                    |> Expect.equal source
+        , test "inline def roundtrips" <|
+            \() ->
+                let source = "def hello, do: :world"
+                in concatTokens (Elixir.tokenize source)
+                    |> Expect.equal source
+        ]

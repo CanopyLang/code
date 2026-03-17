@@ -1,0 +1,195 @@
+module Code.Language.Haskell exposing (language, tokenize)
+
+
+{-| Tokenizer for Haskell source code. Covers GHC2024 keywords,
+nested block comments, pragmas, operators, and type signatures.
+
+# Language
+@docs language, tokenize
+-}
+
+
+import Basics exposing (..)
+import Char
+import Code.Language.Common as Common
+import Code.Token exposing (Token(..), TokenType(..))
+import List
+import Parser exposing (..)
+import Set exposing (Set)
+
+
+
+-- LANGUAGE
+
+
+{-| Haskell language definition. -}
+language : { name : String, aliases : List String, tokenize : String -> List Token }
+language =
+    { name = "Haskell"
+    , aliases = [ "haskell", "hs" ]
+    , tokenize = tokenize
+    }
+
+
+
+-- TOKENIZE
+
+
+{-| Tokenize Haskell source code. -}
+tokenize : String -> List Token
+tokenize input =
+    case Parser.run tokenizer input of
+        Ok tokens ->
+            tokens
+
+        Err _ ->
+            [ Token Plain input ]
+
+
+tokenizer : Parser (List Token)
+tokenizer =
+    loop [] hsStep |> map List.reverse
+
+
+hsStep : List Token -> Parser (Step (List Token) (List Token))
+hsStep acc =
+    oneOf
+        [ pragma |> map (\t -> Loop (t :: acc))
+        , haddockComment |> map (\t -> Loop (t :: acc))
+        , hsBlockComment |> map (\t -> Loop (t :: acc))
+        , Common.cLineComment "--" |> map (\t -> Loop (t :: acc))
+        , Common.doubleQuotedString |> map (\t -> Loop (t :: acc))
+        , charLiteral |> map (\t -> Loop (t :: acc))
+        , Common.numberLiteral |> map (\t -> Loop (t :: acc))
+        , hsOperator |> map (\t -> Loop (t :: acc))
+        , hsPunctuation |> map (\t -> Loop (t :: acc))
+        , Common.upperIdentifier |> map (\n -> Loop (Token TypeName n :: acc))
+        , hsIdentOrKeyword |> map (\t -> Loop (t :: acc))
+        , Common.whitespaceToken |> map (\t -> Loop (t :: acc))
+        , Common.unknownChar |> map (\t -> Loop (t :: acc))
+        , succeed (Done acc) |. end
+        ]
+
+
+
+-- COMMENTS AND PRAGMAS
+
+
+pragma : Parser Token
+pragma =
+    succeed identity
+        |. symbol "{-#"
+        |= getChompedString (chompUntil "#-}")
+        |. symbol "#-}"
+        |> map (\body -> Token MetaKeyword ("{-#" ++ body ++ "#-}"))
+
+
+haddockComment : Parser Token
+haddockComment =
+    succeed identity
+        |. symbol "{-|"
+        |= getChompedString (chompUntil "-}")
+        |. symbol "-}"
+        |> map (\body -> Token DocComment ("{-|" ++ body ++ "-}"))
+
+
+hsBlockComment : Parser Token
+hsBlockComment =
+    succeed identity
+        |. symbol "{-"
+        |= loop ( 1, "" ) hsCommentStep
+        |> map (\body -> Token Comment ("{-" ++ body))
+
+
+hsCommentStep : ( Int, String ) -> Parser (Step ( Int, String ) String)
+hsCommentStep ( depth, acc ) =
+    oneOf
+        [ symbol "{-" |> map (\_ -> Loop ( depth + 1, acc ++ "{-" ))
+        , symbol "-}" |> map (\_ ->
+            if depth <= 1 then
+                Done (acc ++ "-}")
+            else
+                Loop ( depth - 1, acc ++ "-}" )
+          )
+        , getChompedString (chompIf (\_ -> True))
+            |> map (\c -> Loop ( depth, acc ++ c ))
+        ]
+
+
+
+-- CHAR LITERALS
+
+
+charLiteral : Parser Token
+charLiteral =
+    succeed identity
+        |. chompIf (\c -> c == '\'')
+        |= getChompedString
+            (oneOf
+                [ succeed () |. chompIf (\c -> c == '\\') |. chompIf (\_ -> True)
+                , succeed () |. chompIf (\c -> c /= '\'')
+                ]
+            )
+        |. chompIf (\c -> c == '\'')
+        |> map (\body -> Token CharLiteral ("'" ++ body ++ "'"))
+
+
+
+-- IDENTIFIERS AND KEYWORDS
+
+
+hsKeywords : Set String
+hsKeywords =
+    Set.fromList
+        [ "module", "import", "where", "let", "in", "do", "case", "of"
+        , "if", "then", "else", "data", "type", "newtype", "class"
+        , "instance", "deriving", "infixl", "infixr", "infix"
+        , "qualified", "as", "hiding", "forall", "foreign"
+        , "default", "pattern", "family", "stock", "anyclass", "via"
+        ]
+
+
+hsBuiltins : Set String
+hsBuiltins =
+    Set.fromList
+        [ "True", "False", "Nothing", "Just", "Left", "Right"
+        , "IO", "Maybe", "Either", "Int", "Bool", "Char", "String"
+        ]
+
+
+hsIdentOrKeyword : Parser Token
+hsIdentOrKeyword =
+    Common.lowerIdentifier
+        |> map (\name ->
+            if Set.member name hsKeywords then
+                Token Keyword name
+            else
+                Token Variable name
+        )
+
+
+
+-- OPERATORS
+
+
+hsOperators : List String
+hsOperators =
+    [ "->", "<-", "::", "=>", "..", "=", "|"
+    , ">>", ">>=", ">>", "<<", "<$>", "<*>", "<|>"
+    , "++", "&&", "||", "==", "/=", ">=", "<="
+    , ">", "<", "+", "-", "*", "/", ".", "$", "@", "\\"
+    ]
+
+
+hsOperator : Parser Token
+hsOperator =
+    Common.operatorOf hsOperators
+
+
+
+-- PUNCTUATION
+
+
+hsPunctuation : Parser Token
+hsPunctuation =
+    Common.punctuationOf "(){}[];,`"

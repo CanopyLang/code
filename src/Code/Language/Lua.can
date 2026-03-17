@@ -1,0 +1,164 @@
+module Code.Language.Lua exposing (language, tokenize)
+
+
+{-| Tokenizer for Lua source code. Handles keywords, block comments,
+long strings, operators, and Lua-specific builtins.
+
+# Language
+@docs language, tokenize
+-}
+
+
+import Basics exposing (..)
+import Char
+import Code.Language.Common as Common
+import Code.Token exposing (Token(..), TokenType(..))
+import List
+import Parser exposing (..)
+import Set exposing (Set)
+
+
+
+-- LANGUAGE
+
+
+{-| Lua language definition. -}
+language : { name : String, aliases : List String, tokenize : String -> List Token }
+language =
+    { name = "Lua"
+    , aliases = [ "lua" ]
+    , tokenize = tokenize
+    }
+
+
+
+-- TOKENIZE
+
+
+{-| Tokenize Lua source code. -}
+tokenize : String -> List Token
+tokenize input =
+    case Parser.run tokenizer input of
+        Ok tokens ->
+            tokens
+
+        Err _ ->
+            [ Token Plain input ]
+
+
+tokenizer : Parser (List Token)
+tokenizer =
+    loop [] luaStep |> map List.reverse
+
+
+luaStep : List Token -> Parser (Step (List Token) (List Token))
+luaStep acc =
+    oneOf
+        [ luaBlockComment |> map (\t -> Loop (t :: acc))
+        , Common.cLineComment "--" |> map (\t -> Loop (t :: acc))
+        , luaLongString |> map (\t -> Loop (t :: acc))
+        , Common.doubleQuotedString |> map (\t -> Loop (t :: acc))
+        , Common.singleQuotedString |> map (\t -> Loop (t :: acc))
+        , Common.numberLiteral |> map (\t -> Loop (t :: acc))
+        , luaOperator |> map (\t -> Loop (t :: acc))
+        , luaPunctuation |> map (\t -> Loop (t :: acc))
+        , Common.upperIdentifier |> map (\n -> Loop (Token TypeName n :: acc))
+        , luaIdentOrKeyword |> map (\t -> Loop (t :: acc))
+        , Common.whitespaceToken |> map (\t -> Loop (t :: acc))
+        , Common.unknownChar |> map (\t -> Loop (t :: acc))
+        , succeed (Done acc) |. end
+        ]
+
+
+
+-- COMMENTS
+
+
+luaBlockComment : Parser Token
+luaBlockComment =
+    succeed identity
+        |. symbol "--[["
+        |= getChompedString (chompUntil "]]")
+        |. symbol "]]"
+        |> map (\body -> Token Comment ("--[[" ++ body ++ "]]"))
+
+
+
+-- STRINGS
+
+
+luaLongString : Parser Token
+luaLongString =
+    succeed identity
+        |. symbol "[["
+        |= getChompedString (chompUntil "]]")
+        |. symbol "]]"
+        |> map (\body -> Token StringLiteral ("[[" ++ body ++ "]]"))
+
+
+
+-- KEYWORDS
+
+
+luaKeywords : Set String
+luaKeywords =
+    Set.fromList
+        [ "and", "break", "do", "else", "elseif", "end", "for"
+        , "function", "goto", "if", "in", "local", "not", "or"
+        , "repeat", "return", "then", "until", "while"
+        ]
+
+
+luaBuiltins : Set String
+luaBuiltins =
+    Set.fromList
+        [ "true", "false", "nil", "print", "type", "tostring", "tonumber"
+        , "error", "pcall", "xpcall", "require", "assert", "select"
+        , "next", "pairs", "ipairs", "unpack", "table", "string", "math"
+        , "io", "os", "coroutine", "setmetatable", "getmetatable"
+        , "rawget", "rawset", "rawequal", "rawlen", "collectgarbage"
+        , "dofile", "loadfile", "load"
+        ]
+
+
+luaIdentOrKeyword : Parser Token
+luaIdentOrKeyword =
+    getChompedString
+        (succeed ()
+            |. chompIf (\c -> Char.isAlpha c || c == '_')
+            |. chompWhile (\c -> Char.isAlphaNum c || c == '_')
+        )
+        |> map (\name ->
+            if Set.member name luaKeywords then
+                Token Keyword name
+            else if Set.member name luaBuiltins then
+                Token Builtin name
+            else
+                Token Variable name
+        )
+
+
+
+-- OPERATORS
+
+
+luaOperators : List String
+luaOperators =
+    [ "..", "==", "~=", ">=", "<=", ">>", "<<"
+    , "//", ">", "<", "+", "-", "*", "/", "%"
+    , "^", "#", "=", "."
+    ]
+
+
+luaOperator : Parser Token
+luaOperator =
+    Common.operatorOf luaOperators
+
+
+
+-- PUNCTUATION
+
+
+luaPunctuation : Parser Token
+luaPunctuation =
+    Common.punctuationOf "(){}[];,:"

@@ -1,0 +1,118 @@
+module Test.Theme exposing (main, tests)
+
+
+{-| Tests for the Code.Theme module — verifies that each theme
+has the correct name and defines styles for all token types. -}
+
+
+import Basics exposing (..)
+import Code.Theme exposing (Theme, github, oneDark, dracula, solarizedLight)
+import Expect
+import List
+import Test exposing (..)
+
+
+
+main : Test
+main =
+    tests
+
+
+tests : Test
+tests =
+    describe "Code.Theme"
+        [ themeNameTests
+        , styleCoverageTests
+        ]
+
+
+
+-- NAME TESTS
+
+
+themeNameTests : Test
+themeNameTests =
+    describe "theme names"
+        [ test "github theme name" <|
+            \() ->
+                github.name
+                    |> Expect.equal "GitHub"
+        , test "oneDark theme name" <|
+            \() ->
+                oneDark.name
+                    |> Expect.equal "One Dark"
+        , test "dracula theme name" <|
+            \() ->
+                dracula.name
+                    |> Expect.equal "Dracula"
+        , test "solarizedLight theme name" <|
+            \() ->
+                solarizedLight.name
+                    |> Expect.equal "Solarized Light"
+        ]
+
+
+
+-- STYLE COVERAGE TESTS
+
+
+{-| Verify that every theme has non-empty style lists for all token
+types, container, code, line numbers, and selection. -}
+styleCoverageTests : Test
+styleCoverageTests =
+    describe "all token types have styles"
+        [ themeStyleCoverage "github" github
+        , themeStyleCoverage "oneDark" oneDark
+        , themeStyleCoverage "dracula" dracula
+        , themeStyleCoverage "solarizedLight" solarizedLight
+        ]
+
+
+themeStyleCoverage : String -> Theme -> Test
+themeStyleCoverage label theme =
+    describe label
+        [ test "container has styles" <|
+            \() -> List.isEmpty theme.container |> Expect.equal False
+        , test "code has styles" <|
+            \() -> List.isEmpty theme.code |> Expect.equal False
+        , test "keyword has styles" <|
+            \() -> List.isEmpty theme.keyword |> Expect.equal False
+        , test "builtin has styles" <|
+            \() -> List.isEmpty theme.builtin |> Expect.equal False
+        , test "typeName has styles" <|
+            \() -> List.isEmpty theme.typeName |> Expect.equal False
+        , test "function_ has styles" <|
+            \() -> List.isEmpty theme.function_ |> Expect.equal False
+        , test "variable has styles" <|
+            \() -> List.isEmpty theme.variable |> Expect.equal False
+        , test "stringLiteral has styles" <|
+            \() -> List.isEmpty theme.stringLiteral |> Expect.equal False
+        , test "charLiteral has styles" <|
+            \() -> List.isEmpty theme.charLiteral |> Expect.equal False
+        , test "numberLiteral has styles" <|
+            \() -> List.isEmpty theme.numberLiteral |> Expect.equal False
+        , test "operator has styles" <|
+            \() -> List.isEmpty theme.operator |> Expect.equal False
+        , test "punctuation has styles" <|
+            \() -> List.isEmpty theme.punctuation |> Expect.equal False
+        , test "comment has styles" <|
+            \() -> List.isEmpty theme.comment |> Expect.equal False
+        , test "docComment has styles" <|
+            \() -> List.isEmpty theme.docComment |> Expect.equal False
+        , test "attribute has styles" <|
+            \() -> List.isEmpty theme.attribute |> Expect.equal False
+        , test "tag has styles" <|
+            \() -> List.isEmpty theme.tag |> Expect.equal False
+        , test "property has styles" <|
+            \() -> List.isEmpty theme.property |> Expect.equal False
+        , test "selector has styles" <|
+            \() -> List.isEmpty theme.selector |> Expect.equal False
+        , test "metaKeyword has styles" <|
+            \() -> List.isEmpty theme.metaKeyword |> Expect.equal False
+        , test "lineNumber has styles" <|
+            \() -> List.isEmpty theme.lineNumber |> Expect.equal False
+        , test "lineNumberGutter has styles" <|
+            \() -> List.isEmpty theme.lineNumberGutter |> Expect.equal False
+        , test "selection has styles" <|
+            \() -> List.isEmpty theme.selection |> Expect.equal False
+        ]

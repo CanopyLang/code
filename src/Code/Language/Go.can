@@ -1,0 +1,142 @@
+module Code.Language.Go exposing (language, tokenize)
+
+
+{-| Tokenizer for Go source code. Handles keywords, raw strings,
+rune literals, goroutine syntax, and Go-specific operators.
+
+# Language
+@docs language, tokenize
+-}
+
+
+import Basics exposing (..)
+import Char
+import Code.Language.Common as Common
+import Code.Token exposing (Token(..), TokenType(..))
+import List
+import Parser exposing (..)
+import Set exposing (Set)
+
+
+
+-- LANGUAGE
+
+
+{-| Go language definition. -}
+language : { name : String, aliases : List String, tokenize : String -> List Token }
+language =
+    { name = "Go"
+    , aliases = [ "go", "golang" ]
+    , tokenize = tokenize
+    }
+
+
+
+-- TOKENIZE
+
+
+{-| Tokenize Go source code. -}
+tokenize : String -> List Token
+tokenize input =
+    case Parser.run tokenizer input of
+        Ok tokens ->
+            tokens
+
+        Err _ ->
+            [ Token Plain input ]
+
+
+tokenizer : Parser (List Token)
+tokenizer =
+    loop [] goStep |> map List.reverse
+
+
+goStep : List Token -> Parser (Step (List Token) (List Token))
+goStep acc =
+    oneOf
+        [ Common.cLineComment "//" |> map (\t -> Loop (t :: acc))
+        , Common.cBlockComment "/*" "*/" |> map (\t -> Loop (t :: acc))
+        , Common.doubleQuotedString |> map (\t -> Loop (t :: acc))
+        , Common.singleQuotedString |> map (\t -> Loop (t :: acc))
+        , Common.backtickString |> map (\t -> Loop (t :: acc))
+        , Common.numberLiteral |> map (\t -> Loop (t :: acc))
+        , goOperator |> map (\t -> Loop (t :: acc))
+        , goPunctuation |> map (\t -> Loop (t :: acc))
+        , Common.upperIdentifier |> map (\n -> Loop (Token TypeName n :: acc))
+        , goIdentOrKeyword |> map (\t -> Loop (t :: acc))
+        , Common.whitespaceToken |> map (\t -> Loop (t :: acc))
+        , Common.unknownChar |> map (\t -> Loop (t :: acc))
+        , succeed (Done acc) |. end
+        ]
+
+
+
+-- KEYWORDS
+
+
+goKeywords : Set String
+goKeywords =
+    Set.fromList
+        [ "break", "case", "chan", "const", "continue", "default", "defer"
+        , "else", "fallthrough", "for", "func", "go", "goto", "if"
+        , "import", "interface", "map", "package", "range", "return"
+        , "select", "struct", "switch", "type", "var"
+        ]
+
+
+goBuiltins : Set String
+goBuiltins =
+    Set.fromList
+        [ "true", "false", "nil", "append", "cap", "close", "complex"
+        , "copy", "delete", "imag", "len", "make", "new", "panic"
+        , "print", "println", "real", "recover", "iota", "error"
+        , "string", "bool", "int", "int8", "int16", "int32", "int64"
+        , "uint", "uint8", "uint16", "uint32", "uint64", "float32"
+        , "float64", "complex64", "complex128", "byte", "rune", "any"
+        , "comparable"
+        ]
+
+
+goIdentOrKeyword : Parser Token
+goIdentOrKeyword =
+    getChompedString
+        (succeed ()
+            |. chompIf (\c -> Char.isAlpha c || c == '_')
+            |. chompWhile (\c -> Char.isAlphaNum c || c == '_')
+        )
+        |> map (\name ->
+            if Set.member name goKeywords then
+                Token Keyword name
+            else if Set.member name goBuiltins then
+                Token Builtin name
+            else
+                Token Variable name
+        )
+
+
+
+-- OPERATORS
+
+
+goOperators : List String
+goOperators =
+    [ ":=", "<-", "...", "==", "!=", ">=", "<=", "&&", "||"
+    , "++", "--", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^="
+    , ">>=", "<<=", "&^=", "&^", ">>", "<<"
+    , ">", "<", "+", "-", "*", "/", "%"
+    , "&", "|", "^", "!", "=", "."
+    ]
+
+
+goOperator : Parser Token
+goOperator =
+    Common.operatorOf goOperators
+
+
+
+-- PUNCTUATION
+
+
+goPunctuation : Parser Token
+goPunctuation =
+    Common.punctuationOf "(){}[];,:"

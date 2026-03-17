@@ -1,0 +1,181 @@
+module Test.Language.Swift exposing (main, tests)
+
+{-| Tests for the Swift language tokenizer. -}
+
+import Basics exposing (..)
+import Code.Language.Swift as Swift
+import Code.Token exposing (Token(..), TokenType(..), concatTokens)
+import Expect
+import List
+import Test exposing (..)
+
+
+main : Test
+main =
+    tests
+
+
+tests : Test
+tests =
+    describe "Code.Language.Swift"
+        [ keywordTests
+        , stringTests
+        , commentTests
+        , operatorTests
+        , attributeTests
+        , roundtripTests
+        ]
+
+
+
+-- HELPERS
+
+
+hasToken : TokenType -> String -> List Token -> Bool
+hasToken ttype text tokens =
+    List.any (\(Token t s) -> t == ttype && s == text) tokens
+
+
+
+-- KEYWORD TESTS
+
+
+keywordTests : Test
+keywordTests =
+    describe "keywords"
+        [ test "func is a keyword" <|
+            \() ->
+                Swift.tokenize "func"
+                    |> hasToken Keyword "func"
+                    |> Expect.equal True
+        , test "let is a keyword" <|
+            \() ->
+                Swift.tokenize "let"
+                    |> hasToken Keyword "let"
+                    |> Expect.equal True
+        , test "var is a keyword" <|
+            \() ->
+                Swift.tokenize "var"
+                    |> hasToken Keyword "var"
+                    |> Expect.equal True
+        , test "class is a keyword" <|
+            \() ->
+                Swift.tokenize "class"
+                    |> hasToken Keyword "class"
+                    |> Expect.equal True
+        , test "return is a keyword" <|
+            \() ->
+                Swift.tokenize "return"
+                    |> hasToken Keyword "return"
+                    |> Expect.equal True
+        , test "print is a builtin" <|
+            \() ->
+                Swift.tokenize "print"
+                    |> hasToken Builtin "print"
+                    |> Expect.equal True
+        ]
+
+
+
+-- STRING TESTS
+
+
+stringTests : Test
+stringTests =
+    describe "strings"
+        [ test "double quoted string" <|
+            \() ->
+                Swift.tokenize "\"hello\""
+                    |> hasToken StringLiteral "\"hello\""
+                    |> Expect.equal True
+        , test "empty string" <|
+            \() ->
+                Swift.tokenize "\"\""
+                    |> hasToken StringLiteral "\"\""
+                    |> Expect.equal True
+        ]
+
+
+
+-- COMMENT TESTS
+
+
+commentTests : Test
+commentTests =
+    describe "comments"
+        [ test "line comment" <|
+            \() ->
+                Swift.tokenize "// comment"
+                    |> hasToken Comment "// comment"
+                    |> Expect.equal True
+        , test "doc comment" <|
+            \() ->
+                Swift.tokenize "/// doc comment"
+                    |> hasToken DocComment "/// doc comment"
+                    |> Expect.equal True
+        ]
+
+
+
+-- OPERATOR TESTS
+
+
+operatorTests : Test
+operatorTests =
+    describe "operators"
+        [ test "== is an operator" <|
+            \() ->
+                Swift.tokenize "=="
+                    |> hasToken Operator "=="
+                    |> Expect.equal True
+        , test "-> is an operator" <|
+            \() ->
+                Swift.tokenize "->"
+                    |> hasToken Operator "->"
+                    |> Expect.equal True
+        ]
+
+
+
+-- ATTRIBUTE TESTS
+
+
+attributeTests : Test
+attributeTests =
+    describe "attributes"
+        [ test "@objc produces Attribute token" <|
+            \() ->
+                Swift.tokenize "@objc"
+                    |> hasToken Attribute "@objc"
+                    |> Expect.equal True
+        , test "@available produces Attribute token" <|
+            \() ->
+                Swift.tokenize "@available"
+                    |> hasToken Attribute "@available"
+                    |> Expect.equal True
+        ]
+
+
+
+-- ROUNDTRIP TESTS
+
+
+roundtripTests : Test
+roundtripTests =
+    describe "roundtrip"
+        [ test "let binding roundtrips" <|
+            \() ->
+                let source = "let x = 42"
+                in concatTokens (Swift.tokenize source)
+                    |> Expect.equal source
+        , test "function with return type roundtrips" <|
+            \() ->
+                let source = "func greet() -> String { return \"hi\" }"
+                in concatTokens (Swift.tokenize source)
+                    |> Expect.equal source
+        , test "class inheritance roundtrips" <|
+            \() ->
+                let source = "class Foo: Bar {}"
+                in concatTokens (Swift.tokenize source)
+                    |> Expect.equal source
+        ]

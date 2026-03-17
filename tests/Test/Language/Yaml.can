@@ -1,0 +1,184 @@
+module Test.Language.Yaml exposing (main, tests)
+
+
+{-| Tests for the Yaml language tokenizer. -}
+
+
+import Basics exposing (..)
+import Code.Language.Yaml as Yaml
+import Code.Token exposing (Token(..), TokenType(..), concatTokens)
+import Expect
+import List
+import Test exposing (..)
+
+
+
+main : Test
+main =
+    tests
+
+
+tests : Test
+tests =
+    describe "Code.Language.Yaml"
+        [ keywordTests
+        , propertyTests
+        , commentTests
+        , stringTests
+        , documentMarkerTests
+        , roundtripTests
+        ]
+
+
+
+-- HELPERS
+
+
+hasToken : TokenType -> String -> List Token -> Bool
+hasToken ttype text tokens =
+    List.any (\(Token t s) -> t == ttype && s == text) tokens
+
+
+
+-- KEYWORD TESTS
+
+
+keywordTests : Test
+keywordTests =
+    describe "keywords"
+        [ test "true is a keyword" <|
+            \() ->
+                Yaml.tokenize "true"
+                    |> hasToken Keyword "true"
+                    |> Expect.equal True
+        , test "false is a keyword" <|
+            \() ->
+                Yaml.tokenize "false"
+                    |> hasToken Keyword "false"
+                    |> Expect.equal True
+        , test "null is a keyword" <|
+            \() ->
+                Yaml.tokenize "null"
+                    |> hasToken Keyword "null"
+                    |> Expect.equal True
+        , test "yes is a keyword" <|
+            \() ->
+                Yaml.tokenize "yes"
+                    |> hasToken Keyword "yes"
+                    |> Expect.equal True
+        , test "no is a keyword" <|
+            \() ->
+                Yaml.tokenize "no"
+                    |> hasToken Keyword "no"
+                    |> Expect.equal True
+        ]
+
+
+
+-- PROPERTY TESTS
+
+
+propertyTests : Test
+propertyTests =
+    describe "properties"
+        [ test "key in key-value pair is a property" <|
+            \() ->
+                Yaml.tokenize "name: value"
+                    |> hasToken Property "name"
+                    |> Expect.equal True
+        , test "nested key is a property" <|
+            \() ->
+                Yaml.tokenize "host: localhost"
+                    |> hasToken Property "host"
+                    |> Expect.equal True
+        ]
+
+
+
+-- COMMENT TESTS
+
+
+commentTests : Test
+commentTests =
+    describe "comments"
+        [ test "hash comment" <|
+            \() ->
+                Yaml.tokenize "# comment"
+                    |> hasToken Comment "# comment"
+                    |> Expect.equal True
+        , test "comment after value" <|
+            \() ->
+                Yaml.tokenize "name: value # inline"
+                    |> hasToken Comment "# inline"
+                    |> Expect.equal True
+        ]
+
+
+
+-- STRING TESTS
+
+
+stringTests : Test
+stringTests =
+    describe "strings"
+        [ test "double quoted string" <|
+            \() ->
+                Yaml.tokenize "\"hello\""
+                    |> hasToken StringLiteral "\"hello\""
+                    |> Expect.equal True
+        , test "single quoted string" <|
+            \() ->
+                Yaml.tokenize "'hello'"
+                    |> hasToken StringLiteral "'hello'"
+                    |> Expect.equal True
+        ]
+
+
+
+-- DOCUMENT MARKER TESTS
+
+
+documentMarkerTests : Test
+documentMarkerTests =
+    describe "document markers"
+        [ test "--- is a MetaKeyword" <|
+            \() ->
+                Yaml.tokenize "---"
+                    |> hasToken MetaKeyword "---"
+                    |> Expect.equal True
+        , test "... is a MetaKeyword" <|
+            \() ->
+                Yaml.tokenize "..."
+                    |> hasToken MetaKeyword "..."
+                    |> Expect.equal True
+        ]
+
+
+
+-- ROUNDTRIP TESTS
+
+
+roundtripTests : Test
+roundtripTests =
+    describe "roundtrip"
+        [ test "key-value pair roundtrips" <|
+            \() ->
+                let source = "name: value"
+                in concatTokens (Yaml.tokenize source)
+                    |> Expect.equal source
+        , test "quoted string value roundtrips" <|
+            \() ->
+                let source = "key: \"string\""
+                in concatTokens (Yaml.tokenize source)
+                    |> Expect.equal source
+        , test "multi-line config roundtrips" <|
+            \() ->
+                let source = "server:\n  port: 8080\n  host: localhost"
+                in concatTokens (Yaml.tokenize source)
+                    |> Expect.equal source
+        , test "document with marker roundtrips" <|
+            \() ->
+                let source = "---\nname: app"
+                in concatTokens (Yaml.tokenize source)
+                    |> Expect.equal source
+        ]

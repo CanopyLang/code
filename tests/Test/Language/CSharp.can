@@ -1,0 +1,160 @@
+module Test.Language.CSharp exposing (main, tests)
+
+{-| Tests for the C# language tokenizer. -}
+
+import Basics exposing (..)
+import Code.Language.CSharp as CSharp
+import Code.Token exposing (Token(..), TokenType(..), concatTokens)
+import Expect
+import List
+import Test exposing (..)
+
+
+main : Test
+main =
+    tests
+
+
+tests : Test
+tests =
+    describe "Code.Language.CSharp"
+        [ keywordTests
+        , stringTests
+        , commentTests
+        , operatorTests
+        , roundtripTests
+        ]
+
+
+
+-- HELPERS
+
+
+hasToken : TokenType -> String -> List Token -> Bool
+hasToken ttype text tokens =
+    List.any (\(Token t s) -> t == ttype && s == text) tokens
+
+
+
+-- KEYWORD TESTS
+
+
+keywordTests : Test
+keywordTests =
+    describe "keywords"
+        [ test "class is a keyword" <|
+            \() ->
+                CSharp.tokenize "class"
+                    |> hasToken Keyword "class"
+                    |> Expect.equal True
+        , test "async is a keyword" <|
+            \() ->
+                CSharp.tokenize "async"
+                    |> hasToken Keyword "async"
+                    |> Expect.equal True
+        , test "await is a keyword" <|
+            \() ->
+                CSharp.tokenize "await"
+                    |> hasToken Keyword "await"
+                    |> Expect.equal True
+        , test "var is a keyword" <|
+            \() ->
+                CSharp.tokenize "var"
+                    |> hasToken Keyword "var"
+                    |> Expect.equal True
+        , test "namespace is a keyword" <|
+            \() ->
+                CSharp.tokenize "namespace"
+                    |> hasToken Keyword "namespace"
+                    |> Expect.equal True
+        , test "Console is a builtin" <|
+            \() ->
+                CSharp.tokenize "Console"
+                    |> hasToken Builtin "Console"
+                    |> Expect.equal True
+        ]
+
+
+
+-- STRING TESTS
+
+
+stringTests : Test
+stringTests =
+    describe "strings"
+        [ test "double quoted string" <|
+            \() ->
+                CSharp.tokenize "\"hello\""
+                    |> hasToken StringLiteral "\"hello\""
+                    |> Expect.equal True
+        , test "verbatim string" <|
+            \() ->
+                CSharp.tokenize "@\"verbatim\""
+                    |> hasToken StringLiteral "@\"verbatim\""
+                    |> Expect.equal True
+        ]
+
+
+
+-- COMMENT TESTS
+
+
+commentTests : Test
+commentTests =
+    describe "comments"
+        [ test "line comment" <|
+            \() ->
+                CSharp.tokenize "// comment"
+                    |> hasToken Comment "// comment"
+                    |> Expect.equal True
+        , test "doc comment" <|
+            \() ->
+                CSharp.tokenize "/// doc comment"
+                    |> hasToken DocComment "/// doc comment"
+                    |> Expect.equal True
+        ]
+
+
+
+-- OPERATOR TESTS
+
+
+operatorTests : Test
+operatorTests =
+    describe "operators"
+        [ test "== is an operator" <|
+            \() ->
+                CSharp.tokenize "=="
+                    |> hasToken Operator "=="
+                    |> Expect.equal True
+        , test "=> is an operator" <|
+            \() ->
+                CSharp.tokenize "=>"
+                    |> hasToken Operator "=>"
+                    |> Expect.equal True
+        ]
+
+
+
+-- ROUNDTRIP TESTS
+
+
+roundtripTests : Test
+roundtripTests =
+    describe "roundtrip"
+        [ test "variable declaration roundtrips" <|
+            \() ->
+                let source = "var x = 42;"
+                in concatTokens (CSharp.tokenize source)
+                    |> Expect.equal source
+        , test "async method roundtrips" <|
+            \() ->
+                let source = "async Task Run() {}"
+                in concatTokens (CSharp.tokenize source)
+                    |> Expect.equal source
+        , test "class with property roundtrips" <|
+            \() ->
+                let source = "class Foo { public int X { get; set; } }"
+                in concatTokens (CSharp.tokenize source)
+                    |> Expect.equal source
+        ]

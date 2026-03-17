@@ -1,0 +1,160 @@
+module Test.Language.Go exposing (main, tests)
+
+{-| Tests for the Go language tokenizer. -}
+
+import Basics exposing (..)
+import Code.Language.Go as Go
+import Code.Token exposing (Token(..), TokenType(..), concatTokens)
+import Expect
+import List
+import Test exposing (..)
+
+
+main : Test
+main =
+    tests
+
+
+tests : Test
+tests =
+    describe "Code.Language.Go"
+        [ keywordTests
+        , stringTests
+        , commentTests
+        , operatorTests
+        , roundtripTests
+        ]
+
+
+
+-- HELPERS
+
+
+hasToken : TokenType -> String -> List Token -> Bool
+hasToken ttype text tokens =
+    List.any (\(Token t s) -> t == ttype && s == text) tokens
+
+
+
+-- KEYWORD TESTS
+
+
+keywordTests : Test
+keywordTests =
+    describe "keywords"
+        [ test "func is a keyword" <|
+            \() ->
+                Go.tokenize "func"
+                    |> hasToken Keyword "func"
+                    |> Expect.equal True
+        , test "if is a keyword" <|
+            \() ->
+                Go.tokenize "if"
+                    |> hasToken Keyword "if"
+                    |> Expect.equal True
+        , test "return is a keyword" <|
+            \() ->
+                Go.tokenize "return"
+                    |> hasToken Keyword "return"
+                    |> Expect.equal True
+        , test "package is a keyword" <|
+            \() ->
+                Go.tokenize "package"
+                    |> hasToken Keyword "package"
+                    |> Expect.equal True
+        , test "import is a keyword" <|
+            \() ->
+                Go.tokenize "import"
+                    |> hasToken Keyword "import"
+                    |> Expect.equal True
+        , test "make is a builtin" <|
+            \() ->
+                Go.tokenize "make"
+                    |> hasToken Builtin "make"
+                    |> Expect.equal True
+        ]
+
+
+
+-- STRING TESTS
+
+
+stringTests : Test
+stringTests =
+    describe "strings"
+        [ test "double quoted string" <|
+            \() ->
+                Go.tokenize "\"hello\""
+                    |> hasToken StringLiteral "\"hello\""
+                    |> Expect.equal True
+        , test "backtick raw string" <|
+            \() ->
+                Go.tokenize "`raw string`"
+                    |> hasToken StringLiteral "`raw string`"
+                    |> Expect.equal True
+        ]
+
+
+
+-- COMMENT TESTS
+
+
+commentTests : Test
+commentTests =
+    describe "comments"
+        [ test "line comment" <|
+            \() ->
+                Go.tokenize "// comment"
+                    |> hasToken Comment "// comment"
+                    |> Expect.equal True
+        , test "block comment" <|
+            \() ->
+                Go.tokenize "/* block */"
+                    |> hasToken Comment "/* block */"
+                    |> Expect.equal True
+        ]
+
+
+
+-- OPERATOR TESTS
+
+
+operatorTests : Test
+operatorTests =
+    describe "operators"
+        [ test ":= is an operator" <|
+            \() ->
+                Go.tokenize ":="
+                    |> hasToken Operator ":="
+                    |> Expect.equal True
+        , test "<- is an operator" <|
+            \() ->
+                Go.tokenize "<-"
+                    |> hasToken Operator "<-"
+                    |> Expect.equal True
+        ]
+
+
+
+-- ROUNDTRIP TESTS
+
+
+roundtripTests : Test
+roundtripTests =
+    describe "roundtrip"
+        [ test "package declaration roundtrips" <|
+            \() ->
+                let source = "package main"
+                in concatTokens (Go.tokenize source)
+                    |> Expect.equal source
+        , test "function declaration roundtrips" <|
+            \() ->
+                let source = "func main() {}"
+                in concatTokens (Go.tokenize source)
+                    |> Expect.equal source
+        , test "make call roundtrips" <|
+            \() ->
+                let source = "x := make([]int, 10)"
+                in concatTokens (Go.tokenize source)
+                    |> Expect.equal source
+        ]

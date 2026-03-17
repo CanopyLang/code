@@ -1,0 +1,168 @@
+module Test.Language.Dockerfile exposing (main, tests)
+
+
+{-| Tests for the Dockerfile language tokenizer. -}
+
+
+import Basics exposing (..)
+import Code.Language.Dockerfile as Dockerfile
+import Code.Token exposing (Token(..), TokenType(..), concatTokens)
+import Expect
+import List
+import Test exposing (..)
+
+
+
+main : Test
+main =
+    tests
+
+
+tests : Test
+tests =
+    describe "Code.Language.Dockerfile"
+        [ keywordTests
+        , commentTests
+        , stringTests
+        , variableTests
+        , roundtripTests
+        ]
+
+
+
+-- HELPERS
+
+
+hasToken : TokenType -> String -> List Token -> Bool
+hasToken ttype text tokens =
+    List.any (\(Token t s) -> t == ttype && s == text) tokens
+
+
+
+-- KEYWORD TESTS
+
+
+keywordTests : Test
+keywordTests =
+    describe "keywords"
+        [ test "FROM is a keyword" <|
+            \() ->
+                Dockerfile.tokenize "FROM"
+                    |> hasToken Keyword "FROM"
+                    |> Expect.equal True
+        , test "RUN is a keyword" <|
+            \() ->
+                Dockerfile.tokenize "RUN"
+                    |> hasToken Keyword "RUN"
+                    |> Expect.equal True
+        , test "CMD is a keyword" <|
+            \() ->
+                Dockerfile.tokenize "CMD"
+                    |> hasToken Keyword "CMD"
+                    |> Expect.equal True
+        , test "COPY is a keyword" <|
+            \() ->
+                Dockerfile.tokenize "COPY"
+                    |> hasToken Keyword "COPY"
+                    |> Expect.equal True
+        , test "WORKDIR is a keyword" <|
+            \() ->
+                Dockerfile.tokenize "WORKDIR"
+                    |> hasToken Keyword "WORKDIR"
+                    |> Expect.equal True
+        , test "EXPOSE is a keyword" <|
+            \() ->
+                Dockerfile.tokenize "EXPOSE"
+                    |> hasToken Keyword "EXPOSE"
+                    |> Expect.equal True
+        ]
+
+
+
+-- COMMENT TESTS
+
+
+commentTests : Test
+commentTests =
+    describe "comments"
+        [ test "hash comment" <|
+            \() ->
+                Dockerfile.tokenize "# comment"
+                    |> hasToken Comment "# comment"
+                    |> Expect.equal True
+        , test "comment with instruction" <|
+            \() ->
+                Dockerfile.tokenize "# Install dependencies"
+                    |> hasToken Comment "# Install dependencies"
+                    |> Expect.equal True
+        ]
+
+
+
+-- STRING TESTS
+
+
+stringTests : Test
+stringTests =
+    describe "strings"
+        [ test "double quoted string" <|
+            \() ->
+                Dockerfile.tokenize "\"hello\""
+                    |> hasToken StringLiteral "\"hello\""
+                    |> Expect.equal True
+        , test "quoted command" <|
+            \() ->
+                Dockerfile.tokenize "\"/bin/bash\""
+                    |> hasToken StringLiteral "\"/bin/bash\""
+                    |> Expect.equal True
+        ]
+
+
+
+-- VARIABLE TESTS
+
+
+variableTests : Test
+variableTests =
+    describe "variables"
+        [ test "$HOME is a Variable" <|
+            \() ->
+                Dockerfile.tokenize "$HOME"
+                    |> hasToken Variable "$HOME"
+                    |> Expect.equal True
+        , test "${APP_DIR} is a Variable" <|
+            \() ->
+                Dockerfile.tokenize "${APP_DIR}"
+                    |> hasToken Variable "${APP_DIR}"
+                    |> Expect.equal True
+        ]
+
+
+
+-- ROUNDTRIP TESTS
+
+
+roundtripTests : Test
+roundtripTests =
+    describe "roundtrip"
+        [ test "FROM instruction roundtrips" <|
+            \() ->
+                let source = "FROM ubuntu:latest"
+                in concatTokens (Dockerfile.tokenize source)
+                    |> Expect.equal source
+        , test "RUN instruction roundtrips" <|
+            \() ->
+                let source = "RUN apt-get update"
+                in concatTokens (Dockerfile.tokenize source)
+                    |> Expect.equal source
+        , test "COPY instruction roundtrips" <|
+            \() ->
+                let source = "COPY . /app"
+                in concatTokens (Dockerfile.tokenize source)
+                    |> Expect.equal source
+        , test "WORKDIR instruction roundtrips" <|
+            \() ->
+                let source = "WORKDIR /app"
+                in concatTokens (Dockerfile.tokenize source)
+                    |> Expect.equal source
+        ]

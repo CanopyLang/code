@@ -1,0 +1,142 @@
+module Test.Language.Diff exposing (main, tests)
+
+
+{-| Tests for the Diff language tokenizer. -}
+
+
+import Basics exposing (..)
+import Code.Language.Diff as Diff
+import Code.Token exposing (Token(..), TokenType(..), concatTokens)
+import Expect
+import List
+import Test exposing (..)
+
+
+
+main : Test
+main =
+    tests
+
+
+tests : Test
+tests =
+    describe "Code.Language.Diff"
+        [ additionTests
+        , deletionTests
+        , metaTests
+        , roundtripTests
+        ]
+
+
+
+-- HELPERS
+
+
+hasToken : TokenType -> String -> List Token -> Bool
+hasToken ttype text tokens =
+    List.any (\(Token t s) -> t == ttype && s == text) tokens
+
+
+hasTokenOfType : TokenType -> String -> List Token -> Bool
+hasTokenOfType ttype prefix tokens =
+    List.any (\(Token t s) -> t == ttype && String.startsWith prefix s) tokens
+
+
+
+-- ADDITION TESTS
+
+
+additionTests : Test
+additionTests =
+    describe "additions"
+        [ test "+added line is a StringLiteral" <|
+            \() ->
+                Diff.tokenize "+added line"
+                    |> hasToken StringLiteral "+added line"
+                    |> Expect.equal True
+        , test "+new content is a StringLiteral" <|
+            \() ->
+                Diff.tokenize "+new content"
+                    |> hasToken StringLiteral "+new content"
+                    |> Expect.equal True
+        ]
+
+
+
+-- DELETION TESTS
+
+
+deletionTests : Test
+deletionTests =
+    describe "deletions"
+        [ test "-removed line is an Attribute" <|
+            \() ->
+                Diff.tokenize "-removed line"
+                    |> hasToken Attribute "-removed line"
+                    |> Expect.equal True
+        , test "-old content is an Attribute" <|
+            \() ->
+                Diff.tokenize "-old content"
+                    |> hasToken Attribute "-old content"
+                    |> Expect.equal True
+        ]
+
+
+
+-- META TESTS
+
+
+metaTests : Test
+metaTests =
+    describe "meta"
+        [ test "@@ hunk header is MetaKeyword" <|
+            \() ->
+                Diff.tokenize "@@ -1,3 +1,3 @@"
+                    |> hasTokenOfType MetaKeyword "@@"
+                    |> Expect.equal True
+        , test "--- file header is MetaKeyword" <|
+            \() ->
+                Diff.tokenize "--- a/file.txt"
+                    |> hasTokenOfType MetaKeyword "---"
+                    |> Expect.equal True
+        , test "+++ file header is MetaKeyword" <|
+            \() ->
+                Diff.tokenize "+++ b/file.txt"
+                    |> hasTokenOfType MetaKeyword "+++"
+                    |> Expect.equal True
+        , test "diff line is MetaKeyword" <|
+            \() ->
+                Diff.tokenize "diff --git a/file b/file"
+                    |> hasTokenOfType MetaKeyword "diff "
+                    |> Expect.equal True
+        , test "index line is MetaKeyword" <|
+            \() ->
+                Diff.tokenize "index abc123..def456"
+                    |> hasTokenOfType MetaKeyword "index "
+                    |> Expect.equal True
+        ]
+
+
+
+-- ROUNDTRIP TESTS
+
+
+roundtripTests : Test
+roundtripTests =
+    describe "roundtrip"
+        [ test "addition line roundtrips" <|
+            \() ->
+                let source = "+new line"
+                in concatTokens (Diff.tokenize source)
+                    |> Expect.equal source
+        , test "deletion line roundtrips" <|
+            \() ->
+                let source = "-old line"
+                in concatTokens (Diff.tokenize source)
+                    |> Expect.equal source
+        , test "realistic diff roundtrips" <|
+            \() ->
+                let source = "--- a/file.txt\n+++ b/file.txt\n@@ -1,3 +1,3 @@\n context\n-old line\n+new line"
+                in concatTokens (Diff.tokenize source)
+                    |> Expect.equal source
+        ]

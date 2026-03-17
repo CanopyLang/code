@@ -1,0 +1,168 @@
+module Test.Language.Xml exposing (main, tests)
+
+
+{-| Tests for the Xml language tokenizer. -}
+
+
+import Basics exposing (..)
+import Code.Language.Xml as Xml
+import Code.Token exposing (Token(..), TokenType(..), concatTokens)
+import Expect
+import List
+import Test exposing (..)
+
+
+
+main : Test
+main =
+    tests
+
+
+tests : Test
+tests =
+    describe "Code.Language.Xml"
+        [ tagTests
+        , attributeTests
+        , commentTests
+        , processingInstructionTests
+        , roundtripTests
+        ]
+
+
+
+-- HELPERS
+
+
+hasToken : TokenType -> String -> List Token -> Bool
+hasToken ttype text tokens =
+    List.any (\(Token t s) -> t == ttype && s == text) tokens
+
+
+
+-- TAG TESTS
+
+
+tagTests : Test
+tagTests =
+    describe "tags"
+        [ test "div in opening tag is a Tag" <|
+            \() ->
+                Xml.tokenize "<div>"
+                    |> hasToken Tag "div"
+                    |> Expect.equal True
+        , test "span in opening tag is a Tag" <|
+            \() ->
+                Xml.tokenize "<span>"
+                    |> hasToken Tag "span"
+                    |> Expect.equal True
+        , test "root in self-closing tag is a Tag" <|
+            \() ->
+                Xml.tokenize "<root/>"
+                    |> hasToken Tag "root"
+                    |> Expect.equal True
+        , test "item in closing tag is a Tag" <|
+            \() ->
+                Xml.tokenize "</item>"
+                    |> hasToken Tag "item"
+                    |> Expect.equal True
+        , test "angle brackets are Punctuation" <|
+            \() ->
+                Xml.tokenize "<div>"
+                    |> hasToken Punctuation "<"
+                    |> Expect.equal True
+        ]
+
+
+
+-- ATTRIBUTE TESTS
+
+
+attributeTests : Test
+attributeTests =
+    describe "attributes"
+        [ test "class is an Attribute" <|
+            \() ->
+                Xml.tokenize "<div class=\"x\">"
+                    |> hasToken Attribute "class"
+                    |> Expect.equal True
+        , test "id is an Attribute" <|
+            \() ->
+                Xml.tokenize "<div id=\"main\">"
+                    |> hasToken Attribute "id"
+                    |> Expect.equal True
+        , test "attribute value is a StringLiteral" <|
+            \() ->
+                Xml.tokenize "<div class=\"x\">"
+                    |> hasToken StringLiteral "\"x\""
+                    |> Expect.equal True
+        ]
+
+
+
+-- COMMENT TESTS
+
+
+commentTests : Test
+commentTests =
+    describe "comments"
+        [ test "XML comment" <|
+            \() ->
+                Xml.tokenize "<!-- comment -->"
+                    |> hasToken Comment "<!-- comment -->"
+                    |> Expect.equal True
+        , test "multi-word XML comment" <|
+            \() ->
+                Xml.tokenize "<!-- this is a comment -->"
+                    |> hasToken Comment "<!-- this is a comment -->"
+                    |> Expect.equal True
+        ]
+
+
+
+-- PROCESSING INSTRUCTION TESTS
+
+
+processingInstructionTests : Test
+processingInstructionTests =
+    describe "processing instructions"
+        [ test "xml declaration is MetaKeyword" <|
+            \() ->
+                Xml.tokenize "<?xml version=\"1.0\"?>"
+                    |> hasToken MetaKeyword "<?xml version=\"1.0\"?>"
+                    |> Expect.equal True
+        , test "processing instruction is MetaKeyword" <|
+            \() ->
+                Xml.tokenize "<?php echo 1; ?>"
+                    |> hasToken MetaKeyword "<?php echo 1; ?>"
+                    |> Expect.equal True
+        ]
+
+
+
+-- ROUNDTRIP TESTS
+
+
+roundtripTests : Test
+roundtripTests =
+    describe "roundtrip"
+        [ test "self-closing tag roundtrips" <|
+            \() ->
+                let source = "<root/>"
+                in concatTokens (Xml.tokenize source)
+                    |> Expect.equal source
+        , test "element with content roundtrips" <|
+            \() ->
+                let source = "<item id=\"1\">text</item>"
+                in concatTokens (Xml.tokenize source)
+                    |> Expect.equal source
+        , test "link element roundtrips" <|
+            \() ->
+                let source = "<a href=\"url\">link</a>"
+                in concatTokens (Xml.tokenize source)
+                    |> Expect.equal source
+        , test "nested elements roundtrip" <|
+            \() ->
+                let source = "<root><child>data</child></root>"
+                in concatTokens (Xml.tokenize source)
+                    |> Expect.equal source
+        ]

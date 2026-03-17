@@ -1,0 +1,181 @@
+module Test.Language.Php exposing (main, tests)
+
+{-| Tests for the PHP language tokenizer. -}
+
+import Basics exposing (..)
+import Code.Language.Php as Php
+import Code.Token exposing (Token(..), TokenType(..), concatTokens)
+import Expect
+import List
+import Test exposing (..)
+
+
+main : Test
+main =
+    tests
+
+
+tests : Test
+tests =
+    describe "Code.Language.Php"
+        [ keywordTests
+        , stringTests
+        , commentTests
+        , operatorTests
+        , variableTests
+        , roundtripTests
+        ]
+
+
+
+-- HELPERS
+
+
+hasToken : TokenType -> String -> List Token -> Bool
+hasToken ttype text tokens =
+    List.any (\(Token t s) -> t == ttype && s == text) tokens
+
+
+
+-- KEYWORD TESTS
+
+
+keywordTests : Test
+keywordTests =
+    describe "keywords"
+        [ test "class is a keyword" <|
+            \() ->
+                Php.tokenize "class"
+                    |> hasToken Keyword "class"
+                    |> Expect.equal True
+        , test "function is a keyword" <|
+            \() ->
+                Php.tokenize "function"
+                    |> hasToken Keyword "function"
+                    |> Expect.equal True
+        , test "if is a keyword" <|
+            \() ->
+                Php.tokenize "if"
+                    |> hasToken Keyword "if"
+                    |> Expect.equal True
+        , test "return is a keyword" <|
+            \() ->
+                Php.tokenize "return"
+                    |> hasToken Keyword "return"
+                    |> Expect.equal True
+        , test "echo is a keyword" <|
+            \() ->
+                Php.tokenize "echo"
+                    |> hasToken Keyword "echo"
+                    |> Expect.equal True
+        , test "array is a builtin" <|
+            \() ->
+                Php.tokenize "array"
+                    |> hasToken Builtin "array"
+                    |> Expect.equal True
+        ]
+
+
+
+-- STRING TESTS
+
+
+stringTests : Test
+stringTests =
+    describe "strings"
+        [ test "double quoted string" <|
+            \() ->
+                Php.tokenize "\"hello\""
+                    |> hasToken StringLiteral "\"hello\""
+                    |> Expect.equal True
+        , test "single quoted string" <|
+            \() ->
+                Php.tokenize "'hello'"
+                    |> hasToken StringLiteral "'hello'"
+                    |> Expect.equal True
+        ]
+
+
+
+-- COMMENT TESTS
+
+
+commentTests : Test
+commentTests =
+    describe "comments"
+        [ test "line comment" <|
+            \() ->
+                Php.tokenize "// comment"
+                    |> hasToken Comment "// comment"
+                    |> Expect.equal True
+        , test "block comment" <|
+            \() ->
+                Php.tokenize "/* block */"
+                    |> hasToken Comment "/* block */"
+                    |> Expect.equal True
+        ]
+
+
+
+-- OPERATOR TESTS
+
+
+operatorTests : Test
+operatorTests =
+    describe "operators"
+        [ test "== is an operator" <|
+            \() ->
+                Php.tokenize "=="
+                    |> hasToken Operator "=="
+                    |> Expect.equal True
+        , test "=> is an operator" <|
+            \() ->
+                Php.tokenize "=>"
+                    |> hasToken Operator "=>"
+                    |> Expect.equal True
+        ]
+
+
+
+-- VARIABLE TESTS
+
+
+variableTests : Test
+variableTests =
+    describe "variables"
+        [ test "$x produces Variable token" <|
+            \() ->
+                Php.tokenize "$x"
+                    |> hasToken Variable "$x"
+                    |> Expect.equal True
+        , test "$name produces Variable token" <|
+            \() ->
+                Php.tokenize "$name"
+                    |> hasToken Variable "$name"
+                    |> Expect.equal True
+        ]
+
+
+
+-- ROUNDTRIP TESTS
+
+
+roundtripTests : Test
+roundtripTests =
+    describe "roundtrip"
+        [ test "variable assignment roundtrips" <|
+            \() ->
+                let source = "$x = 42;"
+                in concatTokens (Php.tokenize source)
+                    |> Expect.equal source
+        , test "function definition roundtrips" <|
+            \() ->
+                let source = "function foo($a) { return $a; }"
+                in concatTokens (Php.tokenize source)
+                    |> Expect.equal source
+        , test "if statement roundtrips" <|
+            \() ->
+                let source = "if ($x == 1) { echo \"yes\"; }"
+                in concatTokens (Php.tokenize source)
+                    |> Expect.equal source
+        ]

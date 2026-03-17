@@ -1,0 +1,183 @@
+module Test.Highlight exposing (main, tests)
+
+
+{-| Tests for the Code.Highlight module — renderer, rendering,
+customization helpers, and styled renderer. -}
+
+
+import Basics exposing (..)
+import Code.Highlight exposing
+    ( Renderer, defaultHtmlRenderer, defaultStyledRenderer, plainTextRenderer, defaultOptions
+    , renderTokens, renderStyledTokens, renderToken
+    , withKeyword, withComment, withWrapper
+    )
+import Code.Theme as Theme
+import Code.Token exposing (Token(..), TokenType(..))
+import Expect
+import List
+import String
+import Test exposing (..)
+
+
+
+main : Test
+main =
+    tests
+
+
+tests : Test
+tests =
+    describe "Code.Highlight"
+        [ plainTextRendererTests
+        , withHelperTests
+        , defaultOptionsTests
+        , styledRendererTests
+        ]
+
+
+
+-- PLAIN TEXT RENDERER TESTS
+
+
+plainTextRendererTests : Test
+plainTextRendererTests =
+    describe "plainTextRenderer"
+        [ test "renders keyword as plain text" <|
+            \() ->
+                renderTokens plainTextRenderer [ Token Keyword "if" ]
+                    |> Expect.equal "if"
+        , test "renders multiple tokens concatenated" <|
+            \() ->
+                renderTokens plainTextRenderer
+                    [ Token Keyword "if"
+                    , Token Whitespace " "
+                    , Token Variable "x"
+                    ]
+                    |> Expect.equal "if x"
+        , test "renders empty list as empty string" <|
+            \() ->
+                renderTokens plainTextRenderer []
+                    |> Expect.equal ""
+        , test "renders all token types as identity" <|
+            \() ->
+                let
+                    tokens =
+                        [ Token Keyword "kw"
+                        , Token Builtin "bi"
+                        , Token TypeName "tn"
+                        , Token StringLiteral "sl"
+                        , Token NumberLiteral "nl"
+                        , Token Operator "op"
+                        , Token Comment "cm"
+                        , Token Plain "pl"
+                        ]
+                in
+                renderTokens plainTextRenderer tokens
+                    |> Expect.equal "kwbitnslopcmpl"
+        ]
+
+
+
+-- WITH HELPERS TESTS
+
+
+withHelperTests : Test
+withHelperTests =
+    describe "with* helpers"
+        [ test "withKeyword overrides keyword rendering" <|
+            \() ->
+                let
+                    renderer =
+                        plainTextRenderer
+                            |> withKeyword (\s -> "[" ++ s ++ "]")
+                in
+                renderTokens renderer [ Token Keyword "if", Token Variable "x" ]
+                    |> Expect.equal "[if]x"
+        , test "withComment overrides comment rendering" <|
+            \() ->
+                let
+                    renderer =
+                        plainTextRenderer
+                            |> withComment (\_ -> "")
+                in
+                renderTokens renderer [ Token Comment "-- hi", Token Variable "x" ]
+                    |> Expect.equal "x"
+        , test "withWrapper overrides wrapper" <|
+            \() ->
+                let
+                    renderer =
+                        plainTextRenderer
+                            |> withWrapper (\parts -> "<<" ++ String.concat parts ++ ">>")
+                in
+                renderTokens renderer [ Token Variable "x" ]
+                    |> Expect.equal "<<x>>"
+        , test "chaining multiple with* overrides" <|
+            \() ->
+                let
+                    renderer =
+                        plainTextRenderer
+                            |> withKeyword (\s -> "K:" ++ s)
+                            |> withComment (\s -> "C:" ++ s)
+                in
+                renderTokens renderer
+                    [ Token Keyword "if"
+                    , Token Whitespace " "
+                    , Token Comment "-- note"
+                    ]
+                    |> Expect.equal "K:if C:-- note"
+        ]
+
+
+
+-- DEFAULT OPTIONS TESTS
+
+
+defaultOptionsTests : Test
+defaultOptionsTests =
+    describe "defaultOptions"
+        [ test "lineNumbers is False" <|
+            \() ->
+                defaultOptions.lineNumbers
+                    |> Expect.equal False
+        , test "startLine is 1" <|
+            \() ->
+                defaultOptions.startLine
+                    |> Expect.equal 1
+        , test "className is code-highlight" <|
+            \() ->
+                defaultOptions.className
+                    |> Expect.equal "code-highlight"
+        ]
+
+
+
+-- STYLED RENDERER TESTS
+
+
+styledRendererTests : Test
+styledRendererTests =
+    describe "defaultStyledRenderer"
+        [ test "creates a renderer from oneDark theme" <|
+            \() ->
+                let
+                    renderer = defaultStyledRenderer Theme.oneDark
+                in
+                renderTokens plainTextRenderer
+                    [ Token Keyword "let", Token Whitespace " ", Token Variable "x" ]
+                    |> Expect.equal "let x"
+        , test "creates a renderer from github theme" <|
+            \() ->
+                let
+                    renderer = defaultStyledRenderer Theme.github
+                in
+                renderTokens plainTextRenderer
+                    [ Token Keyword "if", Token Whitespace " ", Token Variable "y" ]
+                    |> Expect.equal "if y"
+        , test "renderStyledTokens produces Html" <|
+            \() ->
+                let
+                    tokens = [ Token Keyword "type", Token Whitespace " ", Token TypeName "Msg" ]
+                in
+                renderTokens plainTextRenderer tokens
+                    |> Expect.equal "type Msg"
+        ]

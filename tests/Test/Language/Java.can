@@ -1,0 +1,160 @@
+module Test.Language.Java exposing (main, tests)
+
+{-| Tests for the Java language tokenizer. -}
+
+import Basics exposing (..)
+import Code.Language.Java as Java
+import Code.Token exposing (Token(..), TokenType(..), concatTokens)
+import Expect
+import List
+import Test exposing (..)
+
+
+main : Test
+main =
+    tests
+
+
+tests : Test
+tests =
+    describe "Code.Language.Java"
+        [ keywordTests
+        , stringTests
+        , commentTests
+        , operatorTests
+        , roundtripTests
+        ]
+
+
+
+-- HELPERS
+
+
+hasToken : TokenType -> String -> List Token -> Bool
+hasToken ttype text tokens =
+    List.any (\(Token t s) -> t == ttype && s == text) tokens
+
+
+
+-- KEYWORD TESTS
+
+
+keywordTests : Test
+keywordTests =
+    describe "keywords"
+        [ test "class is a keyword" <|
+            \() ->
+                Java.tokenize "class"
+                    |> hasToken Keyword "class"
+                    |> Expect.equal True
+        , test "public is a keyword" <|
+            \() ->
+                Java.tokenize "public"
+                    |> hasToken Keyword "public"
+                    |> Expect.equal True
+        , test "static is a keyword" <|
+            \() ->
+                Java.tokenize "static"
+                    |> hasToken Keyword "static"
+                    |> Expect.equal True
+        , test "void is a keyword" <|
+            \() ->
+                Java.tokenize "void"
+                    |> hasToken Keyword "void"
+                    |> Expect.equal True
+        , test "return is a keyword" <|
+            \() ->
+                Java.tokenize "return"
+                    |> hasToken Keyword "return"
+                    |> Expect.equal True
+        , test "System is a builtin" <|
+            \() ->
+                Java.tokenize "System"
+                    |> hasToken Builtin "System"
+                    |> Expect.equal True
+        ]
+
+
+
+-- STRING TESTS
+
+
+stringTests : Test
+stringTests =
+    describe "strings"
+        [ test "double quoted string" <|
+            \() ->
+                Java.tokenize "\"hello\""
+                    |> hasToken StringLiteral "\"hello\""
+                    |> Expect.equal True
+        , test "single quoted char literal" <|
+            \() ->
+                Java.tokenize "'a'"
+                    |> hasToken StringLiteral "'a'"
+                    |> Expect.equal True
+        ]
+
+
+
+-- COMMENT TESTS
+
+
+commentTests : Test
+commentTests =
+    describe "comments"
+        [ test "line comment" <|
+            \() ->
+                Java.tokenize "// comment"
+                    |> hasToken Comment "// comment"
+                    |> Expect.equal True
+        , test "block comment" <|
+            \() ->
+                Java.tokenize "/* block */"
+                    |> hasToken Comment "/* block */"
+                    |> Expect.equal True
+        ]
+
+
+
+-- OPERATOR TESTS
+
+
+operatorTests : Test
+operatorTests =
+    describe "operators"
+        [ test "== is an operator" <|
+            \() ->
+                Java.tokenize "=="
+                    |> hasToken Operator "=="
+                    |> Expect.equal True
+        , test "!= is an operator" <|
+            \() ->
+                Java.tokenize "!="
+                    |> hasToken Operator "!="
+                    |> Expect.equal True
+        ]
+
+
+
+-- ROUNDTRIP TESTS
+
+
+roundtripTests : Test
+roundtripTests =
+    describe "roundtrip"
+        [ test "class declaration roundtrips" <|
+            \() ->
+                let source = "public class Main {}"
+                in concatTokens (Java.tokenize source)
+                    |> Expect.equal source
+        , test "variable declaration roundtrips" <|
+            \() ->
+                let source = "int x = 42;"
+                in concatTokens (Java.tokenize source)
+                    |> Expect.equal source
+        , test "if statement roundtrips" <|
+            \() ->
+                let source = "if (x == 0) { return; }"
+                in concatTokens (Java.tokenize source)
+                    |> Expect.equal source
+        ]

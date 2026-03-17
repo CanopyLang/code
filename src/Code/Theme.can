@@ -1,0 +1,252 @@
+module Code.Theme exposing
+    ( Theme
+    , github
+    , oneDark
+    , dracula
+    , solarizedLight
+    )
+
+
+{-| Type-safe CSS themes for syntax highlighting. Each theme defines
+scoped styles for the code container and every token type using
+`canopy/css`. Styles are applied via `Css.css` for automatic scoping —
+no raw CSS strings, no `<style>` injection needed.
+
+# Theme Type
+@docs Theme
+
+# Built-in Themes
+@docs github, oneDark, dracula, solarizedLight
+-}
+
+
+import Basics exposing (..)
+import Css exposing (Style)
+import Css.Value exposing (auto, bold, column, flex_, hex, inherit_, italic, none, num, pct, px, em, right_, solid, transparent, zero, int_)
+
+
+
+-- THEME TYPE
+
+
+{-| A named theme for syntax highlighting. Each field holds a list of
+`Css.Style` values that are applied via `Css.css` to the corresponding
+element, giving compile-time validated and automatically scoped CSS. -}
+type alias Theme =
+    { name : String
+    , container : List Style
+    , code : List Style
+    , keyword : List Style
+    , builtin : List Style
+    , typeName : List Style
+    , function_ : List Style
+    , variable : List Style
+    , stringLiteral : List Style
+    , charLiteral : List Style
+    , numberLiteral : List Style
+    , operator : List Style
+    , punctuation : List Style
+    , comment : List Style
+    , docComment : List Style
+    , attribute : List Style
+    , tag : List Style
+    , property : List Style
+    , selector : List Style
+    , metaKeyword : List Style
+    , lineNumber : List Style
+    , lineNumberGutter : List Style
+    , selection : List Style
+    }
+
+
+
+-- SHARED HELPERS
+
+
+{-| Standard monospace font stack used across all themes. -}
+monoFonts : List String
+monoFonts =
+    [ "SFMono-Regular", "Consolas", "Liberation Mono", "Menlo", "monospace" ]
+
+
+{-| Base container styles shared by all themes. Background, text color,
+border color, and selection color vary per theme. -}
+baseContainer : String -> String -> String -> String -> List Style
+baseContainer bg fg borderColor selectionBg =
+    [ Css.backgroundColor (hex bg)
+    , Css.color (hex fg)
+    , Css.padding (px 16)
+    , Css.overflow auto
+    , Css.fontFamily monoFonts
+    , Css.fontSize (pct 85)
+    , Css.lineHeight (num 1.45)
+    , Css.borderRadius (px 6)
+    , Css.border (px 1) solid (hex borderColor)
+    , Css.tabSize (int_ 4)
+    , Css.margin2 (em 1) zero
+    , Css.selection [ Css.backgroundColor (hex selectionBg) ]
+    ]
+
+
+{-| Base code element styles: transparent background, no padding/border,
+inherit font size. -}
+baseCode : List Style
+baseCode =
+    [ Css.backgroundColor transparent
+    , Css.padding zero
+    , Css.border zero none transparent
+    , Css.fontSize inherit_
+    ]
+
+
+{-| Base line number gutter styles. Border color varies per theme. -}
+baseGutter : String -> List Style
+baseGutter borderColor =
+    [ Css.display flex_
+    , Css.flexDirection column
+    , Css.padding4 (px 16) (px 12) (px 16) (px 16)
+    , Css.borderRight (px 1) solid (hex borderColor)
+    , Css.marginRight (px 16)
+    , Css.userSelect none
+    ]
+
+
+{-| Base line number styles. Color varies per theme. -}
+baseLineNumber : String -> List Style
+baseLineNumber fg =
+    [ Css.color (hex fg)
+    , Css.textAlign right_
+    , Css.minWidth (em 2)
+    ]
+
+
+
+-- GITHUB (LIGHT)
+
+
+{-| Light theme inspired by GitHub's code rendering. -}
+github : Theme
+github =
+    { name = "GitHub"
+    , container = baseContainer "f6f8fa" "24292e" "e1e4e8" "c8e1ff"
+    , code = baseCode
+    , keyword = [ Css.color (hex "d73a49"), Css.fontWeight bold ]
+    , builtin = [ Css.color (hex "005cc5") ]
+    , typeName = [ Css.color (hex "6f42c1") ]
+    , function_ = [ Css.color (hex "6f42c1") ]
+    , variable = [ Css.color (hex "24292e") ]
+    , stringLiteral = [ Css.color (hex "032f62") ]
+    , charLiteral = [ Css.color (hex "032f62") ]
+    , numberLiteral = [ Css.color (hex "005cc5") ]
+    , operator = [ Css.color (hex "d73a49") ]
+    , punctuation = [ Css.color (hex "24292e") ]
+    , comment = [ Css.color (hex "6a737d"), Css.fontStyle italic ]
+    , docComment = [ Css.color (hex "6a737d"), Css.fontStyle italic ]
+    , attribute = [ Css.color (hex "6f42c1") ]
+    , tag = [ Css.color (hex "22863a") ]
+    , property = [ Css.color (hex "005cc5") ]
+    , selector = [ Css.color (hex "6f42c1") ]
+    , metaKeyword = [ Css.color (hex "d73a49") ]
+    , lineNumber = baseLineNumber "959da5"
+    , lineNumberGutter = baseGutter "e1e4e8"
+    , selection = [ Css.backgroundColor (hex "c8e1ff") ]
+    }
+
+
+
+-- ONE DARK
+
+
+{-| Dark theme inspired by Atom's One Dark color scheme. -}
+oneDark : Theme
+oneDark =
+    { name = "One Dark"
+    , container = baseContainer "282c34" "abb2bf" "181a1f" "3e4451"
+    , code = baseCode
+    , keyword = [ Css.color (hex "c678dd"), Css.fontWeight bold ]
+    , builtin = [ Css.color (hex "e5c07b") ]
+    , typeName = [ Css.color (hex "e5c07b") ]
+    , function_ = [ Css.color (hex "61afef") ]
+    , variable = [ Css.color (hex "abb2bf") ]
+    , stringLiteral = [ Css.color (hex "98c379") ]
+    , charLiteral = [ Css.color (hex "98c379") ]
+    , numberLiteral = [ Css.color (hex "d19a66") ]
+    , operator = [ Css.color (hex "56b6c2") ]
+    , punctuation = [ Css.color (hex "abb2bf") ]
+    , comment = [ Css.color (hex "5c6370"), Css.fontStyle italic ]
+    , docComment = [ Css.color (hex "5c6370"), Css.fontStyle italic ]
+    , attribute = [ Css.color (hex "d19a66") ]
+    , tag = [ Css.color (hex "e06c75") ]
+    , property = [ Css.color (hex "e06c75") ]
+    , selector = [ Css.color (hex "e06c75") ]
+    , metaKeyword = [ Css.color (hex "c678dd") ]
+    , lineNumber = baseLineNumber "4b5263"
+    , lineNumberGutter = baseGutter "3e4452"
+    , selection = [ Css.backgroundColor (hex "3e4451") ]
+    }
+
+
+
+-- DRACULA
+
+
+{-| Dark theme inspired by the Dracula color scheme. -}
+dracula : Theme
+dracula =
+    { name = "Dracula"
+    , container = baseContainer "282a36" "f8f8f2" "21222c" "44475a"
+    , code = baseCode
+    , keyword = [ Css.color (hex "ff79c6"), Css.fontWeight bold ]
+    , builtin = [ Css.color (hex "8be9fd"), Css.fontStyle italic ]
+    , typeName = [ Css.color (hex "8be9fd"), Css.fontStyle italic ]
+    , function_ = [ Css.color (hex "50fa7b") ]
+    , variable = [ Css.color (hex "f8f8f2") ]
+    , stringLiteral = [ Css.color (hex "f1fa8c") ]
+    , charLiteral = [ Css.color (hex "f1fa8c") ]
+    , numberLiteral = [ Css.color (hex "bd93f9") ]
+    , operator = [ Css.color (hex "ff79c6") ]
+    , punctuation = [ Css.color (hex "f8f8f2") ]
+    , comment = [ Css.color (hex "6272a4"), Css.fontStyle italic ]
+    , docComment = [ Css.color (hex "6272a4"), Css.fontStyle italic ]
+    , attribute = [ Css.color (hex "50fa7b") ]
+    , tag = [ Css.color (hex "ff79c6") ]
+    , property = [ Css.color (hex "66d9ef") ]
+    , selector = [ Css.color (hex "50fa7b") ]
+    , metaKeyword = [ Css.color (hex "ff79c6") ]
+    , lineNumber = baseLineNumber "6272a4"
+    , lineNumberGutter = baseGutter "44475a"
+    , selection = [ Css.backgroundColor (hex "44475a") ]
+    }
+
+
+
+-- SOLARIZED LIGHT
+
+
+{-| Light theme inspired by the Solarized color scheme. -}
+solarizedLight : Theme
+solarizedLight =
+    { name = "Solarized Light"
+    , container = baseContainer "fdf6e3" "657b83" "eee8d5" "eee8d5"
+    , code = baseCode
+    , keyword = [ Css.color (hex "859900"), Css.fontWeight bold ]
+    , builtin = [ Css.color (hex "268bd2") ]
+    , typeName = [ Css.color (hex "b58900") ]
+    , function_ = [ Css.color (hex "268bd2") ]
+    , variable = [ Css.color (hex "657b83") ]
+    , stringLiteral = [ Css.color (hex "2aa198") ]
+    , charLiteral = [ Css.color (hex "2aa198") ]
+    , numberLiteral = [ Css.color (hex "d33682") ]
+    , operator = [ Css.color (hex "859900") ]
+    , punctuation = [ Css.color (hex "657b83") ]
+    , comment = [ Css.color (hex "93a1a1"), Css.fontStyle italic ]
+    , docComment = [ Css.color (hex "93a1a1"), Css.fontStyle italic ]
+    , attribute = [ Css.color (hex "b58900") ]
+    , tag = [ Css.color (hex "268bd2") ]
+    , property = [ Css.color (hex "268bd2") ]
+    , selector = [ Css.color (hex "859900") ]
+    , metaKeyword = [ Css.color (hex "cb4b16") ]
+    , lineNumber = baseLineNumber "93a1a1"
+    , lineNumberGutter = baseGutter "eee8d5"
+    , selection = [ Css.backgroundColor (hex "eee8d5") ]
+    }

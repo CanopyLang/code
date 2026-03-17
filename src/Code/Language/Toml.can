@@ -1,0 +1,166 @@
+module Code.Language.Toml exposing (language, tokenize)
+
+
+{-| Tokenizer for TOML configuration files. Handles table headers,
+key-value pairs, strings (including multi-line), comments, numbers,
+and boolean keywords.
+
+# Language
+@docs language, tokenize
+-}
+
+
+import Basics exposing (..)
+import Char
+import Code.Language.Common as Common
+import Code.Token exposing (Token(..), TokenType(..))
+import List
+import Parser exposing (..)
+import String
+
+
+
+-- LANGUAGE
+
+
+{-| TOML language definition. -}
+language : { name : String, aliases : List String, tokenize : String -> List Token }
+language =
+    { name = "TOML"
+    , aliases = [ "toml" ]
+    , tokenize = tokenize
+    }
+
+
+
+-- TOKENIZE
+
+
+{-| Tokenize TOML source code. -}
+tokenize : String -> List Token
+tokenize input =
+    case Parser.run tokenizer input of
+        Ok tokens ->
+            tokens
+
+        Err _ ->
+            [ Token Plain input ]
+
+
+tokenizer : Parser (List Token)
+tokenizer =
+    loop [] tomlStep |> map List.reverse
+
+
+tomlStep : List Token -> Parser (Step (List Token) (List Token))
+tomlStep acc =
+    oneOf
+        [ Common.cLineComment "#" |> map (\t -> Loop (t :: acc))
+        , tripleDoubleString |> map (\t -> Loop (t :: acc))
+        , tripleSingleString |> map (\t -> Loop (t :: acc))
+        , Common.doubleQuotedString |> map (\t -> Loop (t :: acc))
+        , Common.singleQuotedString |> map (\t -> Loop (t :: acc))
+        , tomlArrayTable |> map (\t -> Loop (t :: acc))
+        , tomlTable |> map (\t -> Loop (t :: acc))
+        , tomlKey |> map (\ts -> Loop (List.reverse ts ++ acc))
+        , Common.numberLiteral |> map (\t -> Loop (t :: acc))
+        , tomlKeyword |> map (\t -> Loop (t :: acc))
+        , tomlPunctuation |> map (\t -> Loop (t :: acc))
+        , Common.whitespaceToken |> map (\t -> Loop (t :: acc))
+        , Common.unknownChar |> map (\t -> Loop (t :: acc))
+        , succeed (Done acc) |. end
+        ]
+
+
+
+-- STRINGS
+
+
+tripleDoubleString : Parser Token
+tripleDoubleString =
+    succeed identity
+        |. symbol "\"\"\""
+        |= getChompedString (chompUntil "\"\"\"")
+        |. symbol "\"\"\""
+        |> map (\body -> Token StringLiteral ("\"\"\"" ++ body ++ "\"\"\""))
+
+
+tripleSingleString : Parser Token
+tripleSingleString =
+    succeed identity
+        |. symbol "'''"
+        |= getChompedString (chompUntil "'''")
+        |. symbol "'''"
+        |> map (\body -> Token StringLiteral ("'''" ++ body ++ "'''"))
+
+
+
+-- TABLE HEADERS
+
+
+tomlArrayTable : Parser Token
+tomlArrayTable =
+    getChompedString
+        (succeed ()
+            |. symbol "[["
+            |. chompUntil "]]"
+            |. symbol "]]"
+        )
+        |> map (\s -> Token MetaKeyword s)
+
+
+tomlTable : Parser Token
+tomlTable =
+    getChompedString
+        (succeed ()
+            |. symbol "["
+            |. chompUntil "]"
+            |. symbol "]"
+        )
+        |> map (\s -> Token MetaKeyword s)
+
+
+
+-- KEYS
+
+
+tomlKey : Parser (List Token)
+tomlKey =
+    backtrackable
+        (succeed (\key ws ->
+            [ Token Property key ]
+                ++ (if String.isEmpty ws then [] else [ Token Whitespace ws ])
+                ++ [ Token Operator "=" ]
+        )
+            |= getChompedString
+                (succeed ()
+                    |. chompIf (\c -> Char.isAlpha c || c == '_' || c == '-')
+                    |. chompWhile (\c -> Char.isAlphaNum c || c == '_' || c == '-' || c == '.')
+                )
+            |= getChompedString (chompWhile (\c -> c == ' ' || c == '\t'))
+            |. symbol "="
+        )
+
+
+
+-- KEYWORDS
+
+
+tomlKeyword : Parser Token
+tomlKeyword =
+    Common.lowerIdentifier
+        |> andThen (\name ->
+            if name == "true" || name == "false" then
+                succeed (Token Keyword name)
+            else
+                problem ("not a TOML keyword: " ++ name)
+        )
+
+
+
+-- PUNCTUATION
+
+
+tomlPunctuation : Parser Token
+tomlPunctuation =
+    Common.punctuationOf "={},[]"

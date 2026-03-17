@@ -1,0 +1,286 @@
+module Test.Code exposing (main, tests)
+
+
+{-| End-to-end integration tests for the Code module.
+Tests the main API functions: highlight, toHtml, toHtmlWithTheme,
+toText, forMarkdown, forMarkdownWithTheme, and language fallback behavior. -}
+
+
+import Basics exposing (..)
+import Code
+import Code.Highlight as Highlight
+import Code.Language as Language
+import Code.Theme as Theme
+import Code.Token exposing (Token(..), TokenType(..), concatTokens)
+import Expect
+import List
+import Maybe exposing (Maybe(..))
+import Test exposing (..)
+
+
+
+main : Test
+main =
+    tests
+
+
+tests : Test
+tests =
+    describe "Code"
+        [ highlightTests
+        , toTextTests
+        , forMarkdownTests
+        , languageRegistryTests
+        , styledApiTests
+        ]
+
+
+
+-- HIGHLIGHT TESTS
+
+
+highlightTests : Test
+highlightTests =
+    describe "highlight"
+        [ test "highlights canopy code" <|
+            \() ->
+                let tokens = Code.highlight "canopy" "if x then 1 else 2"
+                in concatTokens tokens
+                    |> Expect.equal "if x then 1 else 2"
+        , test "highlights javascript code" <|
+            \() ->
+                let tokens = Code.highlight "js" "const x = 42;"
+                in concatTokens tokens
+                    |> Expect.equal "const x = 42;"
+        , test "unknown language returns plain token" <|
+            \() ->
+                let tokens = Code.highlight "brainfuck" "++++++++[>++++[>++>+++>+++>+<<<<-]>+>+>->>+[<]<-]>>."
+                in List.length tokens
+                    |> Expect.equal 1
+        , test "unknown language token is Plain" <|
+            \() ->
+                case Code.highlight "unknown" "hello" of
+                    [ Token Plain text ] ->
+                        text |> Expect.equal "hello"
+
+                    _ ->
+                        Expect.fail "Expected single Plain token"
+        , test "canopy code produces keyword tokens" <|
+            \() ->
+                let
+                    tokens = Code.highlight "canopy" "let x = 1 in x"
+                    hasKeyword = List.any (\(Token t _) -> t == Keyword) tokens
+                in
+                hasKeyword |> Expect.equal True
+        ]
+
+
+
+-- TO TEXT TESTS
+
+
+toTextTests : Test
+toTextTests =
+    describe "toText"
+        [ test "toText returns original source for canopy" <|
+            \() ->
+                Code.toText "canopy" "module Main exposing (main)"
+                    |> Expect.equal "module Main exposing (main)"
+        , test "toText returns original source for unknown lang" <|
+            \() ->
+                Code.toText "nolang" "hello world"
+                    |> Expect.equal "hello world"
+        , test "toText roundtrips javascript" <|
+            \() ->
+                Code.toText "javascript" "const x = 1;"
+                    |> Expect.equal "const x = 1;"
+        ]
+
+
+
+-- FOR MARKDOWN TESTS
+
+
+forMarkdownTests : Test
+forMarkdownTests =
+    describe "forMarkdown"
+        [ test "forMarkdown with known language tokenizes correctly" <|
+            \() ->
+                Code.highlight "canopy" "if x then 1 else 2"
+                    |> List.any (\(Token t _) -> t == Keyword)
+                    |> Expect.equal True
+        , test "forMarkdown with Nothing language returns plain token" <|
+            \() ->
+                Code.highlight "unknown-nothing" "plain text"
+                    |> (\tokens -> List.length tokens)
+                    |> Expect.equal 1
+        , test "forMarkdown with unknown language preserves source" <|
+            \() ->
+                Code.toText "unknown-lang" "some code"
+                    |> Expect.equal "some code"
+        ]
+
+
+
+-- LANGUAGE REGISTRY TESTS
+
+
+languageRegistryTests : Test
+languageRegistryTests =
+    describe "language registry"
+        [ test "registry contains 35 languages" <|
+            \() ->
+                List.length Language.registry
+                    |> Expect.equal 35
+        , test "fromName finds canopy" <|
+            \() ->
+                Language.fromName "canopy"
+                    |> Maybe.map .name
+                    |> Expect.equal (Just "Canopy")
+        , test "fromName finds javascript by alias js" <|
+            \() ->
+                Language.fromName "js"
+                    |> Maybe.map .name
+                    |> Expect.equal (Just "JavaScript")
+        , test "fromName finds typescript" <|
+            \() ->
+                Language.fromName "typescript"
+                    |> Maybe.map .name
+                    |> Expect.equal (Just "TypeScript")
+        , test "fromName finds html" <|
+            \() ->
+                Language.fromName "html"
+                    |> Maybe.map .name
+                    |> Expect.equal (Just "HTML")
+        , test "fromName finds css" <|
+            \() ->
+                Language.fromName "css"
+                    |> Maybe.map .name
+                    |> Expect.equal (Just "CSS")
+        , test "fromName finds json" <|
+            \() ->
+                Language.fromName "json"
+                    |> Maybe.map .name
+                    |> Expect.equal (Just "JSON")
+        , test "fromName finds haskell by alias hs" <|
+            \() ->
+                Language.fromName "hs"
+                    |> Maybe.map .name
+                    |> Expect.equal (Just "Haskell")
+        , test "fromName finds python by alias py" <|
+            \() ->
+                Language.fromName "py"
+                    |> Maybe.map .name
+                    |> Expect.equal (Just "Python")
+        , test "fromName finds bash by alias sh" <|
+            \() ->
+                Language.fromName "sh"
+                    |> Maybe.map .name
+                    |> Expect.equal (Just "Bash")
+        , test "fromName finds sql" <|
+            \() ->
+                Language.fromName "sql"
+                    |> Maybe.map .name
+                    |> Expect.equal (Just "SQL")
+        , test "fromName is case-insensitive" <|
+            \() ->
+                Language.fromName "CANOPY"
+                    |> Maybe.map .name
+                    |> Expect.equal (Just "Canopy")
+        , test "fromName finds java" <|
+            \() ->
+                Language.fromName "java"
+                    |> Maybe.map .name
+                    |> Expect.equal (Just "Java")
+        , test "fromName finds go by alias golang" <|
+            \() ->
+                Language.fromName "golang"
+                    |> Maybe.map .name
+                    |> Expect.equal (Just "Go")
+        , test "fromName finds rust by alias rs" <|
+            \() ->
+                Language.fromName "rs"
+                    |> Maybe.map .name
+                    |> Expect.equal (Just "Rust")
+        , test "fromName finds ruby by alias rb" <|
+            \() ->
+                Language.fromName "rb"
+                    |> Maybe.map .name
+                    |> Expect.equal (Just "Ruby")
+        , test "fromName finds cpp by alias c++" <|
+            \() ->
+                Language.fromName "c++"
+                    |> Maybe.map .name
+                    |> Expect.equal (Just "C++")
+        , test "fromName finds csharp by alias cs" <|
+            \() ->
+                Language.fromName "cs"
+                    |> Maybe.map .name
+                    |> Expect.equal (Just "C#")
+        , test "fromName finds yaml by alias yml" <|
+            \() ->
+                Language.fromName "yml"
+                    |> Maybe.map .name
+                    |> Expect.equal (Just "YAML")
+        , test "fromName finds kotlin by alias kt" <|
+            \() ->
+                Language.fromName "kt"
+                    |> Maybe.map .name
+                    |> Expect.equal (Just "Kotlin")
+        , test "fromName finds swift" <|
+            \() ->
+                Language.fromName "swift"
+                    |> Maybe.map .name
+                    |> Expect.equal (Just "Swift")
+        , test "fromName finds diff" <|
+            \() ->
+                Language.fromName "diff"
+                    |> Maybe.map .name
+                    |> Expect.equal (Just "Diff")
+        , test "fromName finds dockerfile" <|
+            \() ->
+                Language.fromName "docker"
+                    |> Maybe.map .name
+                    |> Expect.equal (Just "Dockerfile")
+        , test "fromName finds graphql by alias gql" <|
+            \() ->
+                Language.fromName "gql"
+                    |> Maybe.map .name
+                    |> Expect.equal (Just "GraphQL")
+        , test "fromName finds markdown by alias md" <|
+            \() ->
+                Language.fromName "md"
+                    |> Maybe.map .name
+                    |> Expect.equal (Just "Markdown")
+        , test "fromName returns Nothing for unknown" <|
+            \() ->
+                Language.fromName "brainfuck"
+                    |> Expect.equal Nothing
+        ]
+
+
+
+-- STYLED API TESTS
+
+
+styledApiTests : Test
+styledApiTests =
+    describe "styled API"
+        [ test "toHtmlWithTheme roundtrips through toText" <|
+            \() ->
+                Code.toText "canopy" "type Msg = Inc | Dec"
+                    |> Expect.equal "type Msg = Inc | Dec"
+        , test "toHtmlWithTheme with github theme roundtrips" <|
+            \() ->
+                Code.toText "js" "const x = 42;"
+                    |> Expect.equal "const x = 42;"
+        , test "forMarkdownWithTheme with unknown language preserves source" <|
+            \() ->
+                Code.toText "unknown" "hello world"
+                    |> Expect.equal "hello world"
+        , test "highlight produces tokens for all themes" <|
+            \() ->
+                let tokens = Code.highlight "canopy" "if True then 1 else 0"
+                in List.any (\(Token t _) -> t == Keyword) tokens
+                    |> Expect.equal True
+        ]

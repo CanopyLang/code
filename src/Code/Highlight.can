@@ -1,0 +1,407 @@
+module Code.Highlight exposing
+    ( Renderer
+    , Options
+    , defaultHtmlRenderer
+    , defaultStyledRenderer
+    , plainTextRenderer
+    , defaultOptions
+    , renderTokens
+    , renderTokensWithOptions
+    , renderStyledTokens
+    , renderStyledTokensWithOptions
+    , renderToken
+    , withKeyword
+    , withBuiltin
+    , withTypeName
+    , withFunction
+    , withVariable
+    , withStringLiteral
+    , withCharLiteral
+    , withNumberLiteral
+    , withOperator
+    , withPunctuation
+    , withComment
+    , withDocComment
+    , withAttribute
+    , withTag
+    , withProperty
+    , withSelector
+    , withMetaKeyword
+    , withWhitespace
+    , withPlain
+    , withWrapper
+    )
+
+
+{-| Renderer record type and defaults for syntax highlighting output.
+The Renderer pattern follows canopy/markdown — each token type maps
+to a rendering function, and `with*` helpers allow customization.
+
+# Types
+@docs Renderer, Options
+
+# Built-in Renderers
+@docs defaultHtmlRenderer, defaultStyledRenderer, plainTextRenderer
+
+# Options
+@docs defaultOptions
+
+# Rendering
+@docs renderTokens, renderTokensWithOptions, renderStyledTokens, renderStyledTokensWithOptions, renderToken
+
+# Customization
+@docs withKeyword, withBuiltin, withTypeName, withFunction, withVariable
+@docs withStringLiteral, withCharLiteral, withNumberLiteral
+@docs withOperator, withPunctuation, withComment, withDocComment
+@docs withAttribute, withTag, withProperty, withSelector
+@docs withMetaKeyword, withWhitespace, withPlain, withWrapper
+-}
+
+
+import Basics exposing (..)
+import Code.Highlight.Defaults as D
+import Code.Theme exposing (Theme)
+import Code.Token exposing (Token(..), TokenType(..))
+import Html
+import List
+import String
+
+
+
+-- TYPES
+
+
+{-| A renderer maps each token type to the output type `view`.
+The `wrapper` field wraps the full list of rendered tokens. -}
+type alias Renderer view =
+    { keyword : String -> view
+    , builtin : String -> view
+    , typeName : String -> view
+    , function : String -> view
+    , variable : String -> view
+    , stringLiteral : String -> view
+    , charLiteral : String -> view
+    , numberLiteral : String -> view
+    , operator : String -> view
+    , punctuation : String -> view
+    , comment : String -> view
+    , docComment : String -> view
+    , attribute : String -> view
+    , tag : String -> view
+    , property : String -> view
+    , selector : String -> view
+    , metaKeyword : String -> view
+    , whitespace : String -> view
+    , plain : String -> view
+    , wrapper : List view -> view
+    }
+
+
+{-| Options for controlling rendering behavior. -}
+type alias Options =
+    { lineNumbers : Bool
+    , startLine : Int
+    , className : String
+    }
+
+
+
+-- DEFAULTS
+
+
+{-| Default options: no line numbers, starting at line 1, standard class name. -}
+defaultOptions : Options
+defaultOptions =
+    { lineNumbers = False
+    , startLine = 1
+    , className = "code-highlight"
+    }
+
+
+{-| Default HTML renderer emitting `<span class="code-*">` elements.
+Requires external CSS (e.g. from a `Theme.css` string) for styling.
+For scoped, type-safe styling, use `defaultStyledRenderer` instead. -}
+defaultHtmlRenderer : Renderer (Html.Html msg)
+defaultHtmlRenderer =
+    { keyword = D.defaultKeyword
+    , builtin = D.defaultBuiltin
+    , typeName = D.defaultTypeName
+    , function = D.defaultFunction
+    , variable = D.defaultVariable
+    , stringLiteral = D.defaultStringLiteral
+    , charLiteral = D.defaultCharLiteral
+    , numberLiteral = D.defaultNumberLiteral
+    , operator = D.defaultOperator
+    , punctuation = D.defaultPunctuation
+    , comment = D.defaultComment
+    , docComment = D.defaultDocComment
+    , attribute = D.defaultAttribute
+    , tag = D.defaultTag
+    , property = D.defaultProperty
+    , selector = D.defaultSelector
+    , metaKeyword = D.defaultMetaKeyword
+    , whitespace = D.defaultWhitespace
+    , plain = D.defaultPlain
+    , wrapper = D.defaultWrapper
+    }
+
+
+{-| Styled renderer using `canopy/css` scoped styles from a `Theme`.
+Each token is wrapped in a `<span>` with the theme's styles applied
+via `Css.css`. No external CSS or `<style>` injection needed. -}
+defaultStyledRenderer : Theme -> Renderer (Html.Html msg)
+defaultStyledRenderer theme =
+    { keyword = D.styledSpan theme.keyword
+    , builtin = D.styledSpan theme.builtin
+    , typeName = D.styledSpan theme.typeName
+    , function = D.styledSpan theme.function_
+    , variable = D.styledSpan theme.variable
+    , stringLiteral = D.styledSpan theme.stringLiteral
+    , charLiteral = D.styledSpan theme.charLiteral
+    , numberLiteral = D.styledSpan theme.numberLiteral
+    , operator = D.styledSpan theme.operator
+    , punctuation = D.styledSpan theme.punctuation
+    , comment = D.styledSpan theme.comment
+    , docComment = D.styledSpan theme.docComment
+    , attribute = D.styledSpan theme.attribute
+    , tag = D.styledSpan theme.tag
+    , property = D.styledSpan theme.property
+    , selector = D.styledSpan theme.selector
+    , metaKeyword = D.styledSpan theme.metaKeyword
+    , whitespace = Html.text
+    , plain = Html.text
+    , wrapper = D.styledWrapper theme
+    }
+
+
+{-| Plain text renderer that returns raw text with no formatting. -}
+plainTextRenderer : Renderer String
+plainTextRenderer =
+    { keyword = identity
+    , builtin = identity
+    , typeName = identity
+    , function = identity
+    , variable = identity
+    , stringLiteral = identity
+    , charLiteral = identity
+    , numberLiteral = identity
+    , operator = identity
+    , punctuation = identity
+    , comment = identity
+    , docComment = identity
+    , attribute = identity
+    , tag = identity
+    , property = identity
+    , selector = identity
+    , metaKeyword = identity
+    , whitespace = identity
+    , plain = identity
+    , wrapper = String.concat
+    }
+
+
+
+-- RENDERING
+
+
+{-| Render a list of tokens using the given renderer. -}
+renderTokens : Renderer view -> List Token -> view
+renderTokens renderer tokens =
+    renderer.wrapper (List.map (renderToken renderer) tokens)
+
+
+{-| Render tokens using a renderer with Options applied to the wrapper.
+Uses `defaultWrapperWithOptions` to apply className and lineNumbers settings.
+When lineNumbers is enabled, counts lines from the token text to generate
+accurate line number elements. -}
+renderTokensWithOptions : Renderer (Html.Html msg) -> Options -> List Token -> Html.Html msg
+renderTokensWithOptions renderer opts tokens =
+    if opts.lineNumbers then
+        D.lineNumberedWrapperWithCount opts
+            (countLines tokens)
+            (List.map (renderToken renderer) tokens)
+    else
+        D.defaultWrapperWithOptions opts (List.map (renderToken renderer) tokens)
+
+
+{-| Render tokens using a styled renderer with theme-based line numbers.
+When lineNumbers is enabled, uses the theme's line number styles. -}
+renderStyledTokens : Theme -> List Token -> Html.Html msg
+renderStyledTokens theme tokens =
+    renderTokens (defaultStyledRenderer theme) tokens
+
+
+{-| Render styled tokens with options. When lineNumbers is enabled,
+uses the theme's styled line number gutter instead of class-based gutter. -}
+renderStyledTokensWithOptions : Theme -> Options -> List Token -> Html.Html msg
+renderStyledTokensWithOptions theme opts tokens =
+    if opts.lineNumbers then
+        D.styledWrapperWithLineNumbers theme opts.startLine
+            (countLines tokens)
+            (List.map (renderToken (defaultStyledRenderer theme)) tokens)
+    else
+        renderStyledTokens theme tokens
+
+
+{-| Render a single token using the given renderer. -}
+renderToken : Renderer view -> Token -> view
+renderToken renderer (Token ttype text) =
+    tokenRenderer renderer ttype text
+
+
+countLines : List Token -> Int
+countLines tokens =
+    List.foldl
+        (\(Token _ text) acc ->
+            acc + String.foldl (\c n -> if c == '\n' then n + 1 else n) 0 text
+        )
+        0
+        tokens
+
+
+tokenRenderer : Renderer view -> TokenType -> String -> view
+tokenRenderer r ttype =
+    case ttype of
+        Keyword -> r.keyword
+        Builtin -> r.builtin
+        TypeName -> r.typeName
+        Function -> r.function
+        Variable -> r.variable
+        StringLiteral -> r.stringLiteral
+        CharLiteral -> r.charLiteral
+        NumberLiteral -> r.numberLiteral
+        Operator -> r.operator
+        Punctuation -> r.punctuation
+        Comment -> r.comment
+        DocComment -> r.docComment
+        Attribute -> r.attribute
+        Tag -> r.tag
+        Property -> r.property
+        Selector -> r.selector
+        MetaKeyword -> r.metaKeyword
+        Whitespace -> r.whitespace
+        Plain -> r.plain
+
+
+
+-- WITH HELPERS
+
+
+{-| Override the keyword renderer. -}
+withKeyword : (String -> view) -> Renderer view -> Renderer view
+withKeyword fn r =
+    let rv = r in { rv | keyword = fn }
+
+
+{-| Override the builtin renderer. -}
+withBuiltin : (String -> view) -> Renderer view -> Renderer view
+withBuiltin fn r =
+    let rv = r in { rv | builtin = fn }
+
+
+{-| Override the type name renderer. -}
+withTypeName : (String -> view) -> Renderer view -> Renderer view
+withTypeName fn r =
+    let rv = r in { rv | typeName = fn }
+
+
+{-| Override the function name renderer. -}
+withFunction : (String -> view) -> Renderer view -> Renderer view
+withFunction fn r =
+    let rv = r in { rv | function = fn }
+
+
+{-| Override the variable renderer. -}
+withVariable : (String -> view) -> Renderer view -> Renderer view
+withVariable fn r =
+    let rv = r in { rv | variable = fn }
+
+
+{-| Override the string literal renderer. -}
+withStringLiteral : (String -> view) -> Renderer view -> Renderer view
+withStringLiteral fn r =
+    let rv = r in { rv | stringLiteral = fn }
+
+
+{-| Override the char literal renderer. -}
+withCharLiteral : (String -> view) -> Renderer view -> Renderer view
+withCharLiteral fn r =
+    let rv = r in { rv | charLiteral = fn }
+
+
+{-| Override the number literal renderer. -}
+withNumberLiteral : (String -> view) -> Renderer view -> Renderer view
+withNumberLiteral fn r =
+    let rv = r in { rv | numberLiteral = fn }
+
+
+{-| Override the operator renderer. -}
+withOperator : (String -> view) -> Renderer view -> Renderer view
+withOperator fn r =
+    let rv = r in { rv | operator = fn }
+
+
+{-| Override the punctuation renderer. -}
+withPunctuation : (String -> view) -> Renderer view -> Renderer view
+withPunctuation fn r =
+    let rv = r in { rv | punctuation = fn }
+
+
+{-| Override the comment renderer. -}
+withComment : (String -> view) -> Renderer view -> Renderer view
+withComment fn r =
+    let rv = r in { rv | comment = fn }
+
+
+{-| Override the doc comment renderer. -}
+withDocComment : (String -> view) -> Renderer view -> Renderer view
+withDocComment fn r =
+    let rv = r in { rv | docComment = fn }
+
+
+{-| Override the attribute renderer. -}
+withAttribute : (String -> view) -> Renderer view -> Renderer view
+withAttribute fn r =
+    let rv = r in { rv | attribute = fn }
+
+
+{-| Override the tag renderer. -}
+withTag : (String -> view) -> Renderer view -> Renderer view
+withTag fn r =
+    let rv = r in { rv | tag = fn }
+
+
+{-| Override the property renderer. -}
+withProperty : (String -> view) -> Renderer view -> Renderer view
+withProperty fn r =
+    let rv = r in { rv | property = fn }
+
+
+{-| Override the selector renderer. -}
+withSelector : (String -> view) -> Renderer view -> Renderer view
+withSelector fn r =
+    let rv = r in { rv | selector = fn }
+
+
+{-| Override the meta keyword renderer. -}
+withMetaKeyword : (String -> view) -> Renderer view -> Renderer view
+withMetaKeyword fn r =
+    let rv = r in { rv | metaKeyword = fn }
+
+
+{-| Override the whitespace renderer. -}
+withWhitespace : (String -> view) -> Renderer view -> Renderer view
+withWhitespace fn r =
+    let rv = r in { rv | whitespace = fn }
+
+
+{-| Override the plain text renderer. -}
+withPlain : (String -> view) -> Renderer view -> Renderer view
+withPlain fn r =
+    let rv = r in { rv | plain = fn }
+
+
+{-| Override the wrapper function. -}
+withWrapper : (List view -> view) -> Renderer view -> Renderer view
+withWrapper fn r =
+    let rv = r in { rv | wrapper = fn }

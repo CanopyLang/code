@@ -1,0 +1,84 @@
+module Code.Token exposing
+    ( Token(..)
+    , TokenType(..)
+    , tokenText
+    , tokenType
+    , concatTokens
+    )
+
+
+{-| Token types for syntax highlighting. Each token carries a type tag
+and the source text it represents.
+
+# Token
+@docs Token, TokenType
+
+# Accessors
+@docs tokenText, tokenType
+
+# Utilities
+@docs concatTokens
+-}
+
+
+import Basics exposing (..)
+import String
+
+
+
+-- TOKEN
+
+
+{-| A syntax token with a type and the original source text. -}
+type Token
+    = Token TokenType String
+
+
+{-| The semantic category of a token, used by renderers to apply styling. -}
+type TokenType
+    = Keyword
+    | Builtin
+    | TypeName
+    | Function
+    | Variable
+    | StringLiteral
+    | CharLiteral
+    | NumberLiteral
+    | Operator
+    | Punctuation
+    | Comment
+    | DocComment
+    | Attribute
+    | Tag
+    | Property
+    | Selector
+    | MetaKeyword
+    | Whitespace
+    | Plain
+
+
+
+-- ACCESSORS
+
+
+{-| Extract the source text from a token. -}
+tokenText : Token -> String
+tokenText (Token _ text) =
+    text
+
+
+{-| Extract the token type from a token. -}
+tokenType : Token -> TokenType
+tokenType (Token ttype _) =
+    ttype
+
+
+
+-- UTILITIES
+
+
+{-| Concatenate all token texts. The result should equal the original
+source string if the tokenizer is correct (roundtrip property). -}
+concatTokens : List Token -> String
+concatTokens tokens =
+    String.concat (List.map tokenText tokens)

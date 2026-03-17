@@ -1,0 +1,160 @@
+module Test.Language.GraphQL exposing (main, tests)
+
+{-| Tests for the GraphQL language tokenizer. -}
+
+import Basics exposing (..)
+import Code.Language.GraphQL as GraphQL
+import Code.Token exposing (Token(..), TokenType(..), concatTokens)
+import Expect
+import List
+import Test exposing (..)
+
+
+main : Test
+main =
+    tests
+
+
+tests : Test
+tests =
+    describe "Code.Language.GraphQL"
+        [ keywordTests
+        , stringTests
+        , commentTests
+        , operatorTests
+        , roundtripTests
+        ]
+
+
+
+-- HELPERS
+
+
+hasToken : TokenType -> String -> List Token -> Bool
+hasToken ttype text tokens =
+    List.any (\(Token t s) -> t == ttype && s == text) tokens
+
+
+
+-- KEYWORD TESTS
+
+
+keywordTests : Test
+keywordTests =
+    describe "keywords"
+        [ test "query is a keyword" <|
+            \() ->
+                GraphQL.tokenize "query"
+                    |> hasToken Keyword "query"
+                    |> Expect.equal True
+        , test "mutation is a keyword" <|
+            \() ->
+                GraphQL.tokenize "mutation"
+                    |> hasToken Keyword "mutation"
+                    |> Expect.equal True
+        , test "type is a keyword" <|
+            \() ->
+                GraphQL.tokenize "type"
+                    |> hasToken Keyword "type"
+                    |> Expect.equal True
+        , test "interface is a keyword" <|
+            \() ->
+                GraphQL.tokenize "interface"
+                    |> hasToken Keyword "interface"
+                    |> Expect.equal True
+        , test "enum is a keyword" <|
+            \() ->
+                GraphQL.tokenize "enum"
+                    |> hasToken Keyword "enum"
+                    |> Expect.equal True
+        , test "String is a builtin" <|
+            \() ->
+                GraphQL.tokenize "String"
+                    |> hasToken Builtin "String"
+                    |> Expect.equal True
+        ]
+
+
+
+-- STRING TESTS
+
+
+stringTests : Test
+stringTests =
+    describe "strings"
+        [ test "double quoted string" <|
+            \() ->
+                GraphQL.tokenize "\"hello\""
+                    |> hasToken StringLiteral "\"hello\""
+                    |> Expect.equal True
+        , test "string in argument" <|
+            \() ->
+                GraphQL.tokenize "name: \"test\""
+                    |> hasToken StringLiteral "\"test\""
+                    |> Expect.equal True
+        ]
+
+
+
+-- COMMENT TESTS
+
+
+commentTests : Test
+commentTests =
+    describe "comments"
+        [ test "hash comment" <|
+            \() ->
+                GraphQL.tokenize "# comment"
+                    |> hasToken Comment "# comment"
+                    |> Expect.equal True
+        , test "comment after field" <|
+            \() ->
+                GraphQL.tokenize "name # field name"
+                    |> hasToken Comment "# field name"
+                    |> Expect.equal True
+        ]
+
+
+
+-- OPERATOR TESTS
+
+
+operatorTests : Test
+operatorTests =
+    describe "operators"
+        [ test "! is an operator" <|
+            \() ->
+                GraphQL.tokenize "!"
+                    |> hasToken Operator "!"
+                    |> Expect.equal True
+        , test "= is an operator" <|
+            \() ->
+                GraphQL.tokenize "="
+                    |> hasToken Operator "="
+                    |> Expect.equal True
+        ]
+
+
+
+-- ROUNDTRIP TESTS
+
+
+roundtripTests : Test
+roundtripTests =
+    describe "roundtrip"
+        [ test "type definition roundtrips" <|
+            \() ->
+                let source = "type Query { name: String }"
+                in concatTokens (GraphQL.tokenize source)
+                    |> Expect.equal source
+        , test "query roundtrips" <|
+            \() ->
+                let source = "query { user { id name } }"
+                in concatTokens (GraphQL.tokenize source)
+                    |> Expect.equal source
+        , test "mutation roundtrips" <|
+            \() ->
+                let source = "mutation { addUser(name: \"test\") { id } }"
+                in concatTokens (GraphQL.tokenize source)
+                    |> Expect.equal source
+        ]

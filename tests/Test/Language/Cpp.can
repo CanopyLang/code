@@ -1,0 +1,160 @@
+module Test.Language.Cpp exposing (main, tests)
+
+{-| Tests for the C++ language tokenizer. -}
+
+import Basics exposing (..)
+import Code.Language.Cpp as Cpp
+import Code.Token exposing (Token(..), TokenType(..), concatTokens)
+import Expect
+import List
+import Test exposing (..)
+
+
+main : Test
+main =
+    tests
+
+
+tests : Test
+tests =
+    describe "Code.Language.Cpp"
+        [ keywordTests
+        , stringTests
+        , commentTests
+        , operatorTests
+        , roundtripTests
+        ]
+
+
+
+-- HELPERS
+
+
+hasToken : TokenType -> String -> List Token -> Bool
+hasToken ttype text tokens =
+    List.any (\(Token t s) -> t == ttype && s == text) tokens
+
+
+
+-- KEYWORD TESTS
+
+
+keywordTests : Test
+keywordTests =
+    describe "keywords"
+        [ test "class is a keyword" <|
+            \() ->
+                Cpp.tokenize "class"
+                    |> hasToken Keyword "class"
+                    |> Expect.equal True
+        , test "namespace is a keyword" <|
+            \() ->
+                Cpp.tokenize "namespace"
+                    |> hasToken Keyword "namespace"
+                    |> Expect.equal True
+        , test "template is a keyword" <|
+            \() ->
+                Cpp.tokenize "template"
+                    |> hasToken Keyword "template"
+                    |> Expect.equal True
+        , test "virtual is a keyword" <|
+            \() ->
+                Cpp.tokenize "virtual"
+                    |> hasToken Keyword "virtual"
+                    |> Expect.equal True
+        , test "const is a keyword" <|
+            \() ->
+                Cpp.tokenize "const"
+                    |> hasToken Keyword "const"
+                    |> Expect.equal True
+        , test "cout is a builtin" <|
+            \() ->
+                Cpp.tokenize "cout"
+                    |> hasToken Builtin "cout"
+                    |> Expect.equal True
+        ]
+
+
+
+-- STRING TESTS
+
+
+stringTests : Test
+stringTests =
+    describe "strings"
+        [ test "double quoted string" <|
+            \() ->
+                Cpp.tokenize "\"hello\""
+                    |> hasToken StringLiteral "\"hello\""
+                    |> Expect.equal True
+        , test "single quoted char literal" <|
+            \() ->
+                Cpp.tokenize "'c'"
+                    |> hasToken StringLiteral "'c'"
+                    |> Expect.equal True
+        ]
+
+
+
+-- COMMENT TESTS
+
+
+commentTests : Test
+commentTests =
+    describe "comments"
+        [ test "line comment" <|
+            \() ->
+                Cpp.tokenize "// comment"
+                    |> hasToken Comment "// comment"
+                    |> Expect.equal True
+        , test "block comment" <|
+            \() ->
+                Cpp.tokenize "/* block */"
+                    |> hasToken Comment "/* block */"
+                    |> Expect.equal True
+        ]
+
+
+
+-- OPERATOR TESTS
+
+
+operatorTests : Test
+operatorTests =
+    describe "operators"
+        [ test ":: is an operator" <|
+            \() ->
+                Cpp.tokenize "::"
+                    |> hasToken Operator "::"
+                    |> Expect.equal True
+        , test "== is an operator" <|
+            \() ->
+                Cpp.tokenize "=="
+                    |> hasToken Operator "=="
+                    |> Expect.equal True
+        ]
+
+
+
+-- ROUNDTRIP TESTS
+
+
+roundtripTests : Test
+roundtripTests =
+    describe "roundtrip"
+        [ test "namespace roundtrips" <|
+            \() ->
+                let source = "namespace std {}"
+                in concatTokens (Cpp.tokenize source)
+                    |> Expect.equal source
+        , test "class inheritance roundtrips" <|
+            \() ->
+                let source = "class Foo : public Bar {};"
+                in concatTokens (Cpp.tokenize source)
+                    |> Expect.equal source
+        , test "vector declaration roundtrips" <|
+            \() ->
+                let source = "std::vector<int> v;"
+                in concatTokens (Cpp.tokenize source)
+                    |> Expect.equal source
+        ]

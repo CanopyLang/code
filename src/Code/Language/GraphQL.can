@@ -1,0 +1,141 @@
+module Code.Language.GraphQL exposing (language, tokenize)
+
+
+{-| Tokenizer for GraphQL schemas and queries. Handles type definitions,
+queries, mutations, subscriptions, fragment spreads, and description strings.
+
+# Language
+@docs language, tokenize
+-}
+
+
+import Basics exposing (..)
+import Char
+import Code.Language.Common as Common
+import Code.Token exposing (Token(..), TokenType(..))
+import List
+import Parser exposing (..)
+import Set exposing (Set)
+
+
+
+-- LANGUAGE
+
+
+{-| GraphQL language definition. -}
+language : { name : String, aliases : List String, tokenize : String -> List Token }
+language =
+    { name = "GraphQL"
+    , aliases = [ "graphql", "gql" ]
+    , tokenize = tokenize
+    }
+
+
+
+-- TOKENIZE
+
+
+{-| Tokenize GraphQL source code. -}
+tokenize : String -> List Token
+tokenize input =
+    case Parser.run tokenizer input of
+        Ok tokens ->
+            tokens
+
+        Err _ ->
+            [ Token Plain input ]
+
+
+tokenizer : Parser (List Token)
+tokenizer =
+    loop [] graphqlStep |> map List.reverse
+
+
+graphqlStep : List Token -> Parser (Step (List Token) (List Token))
+graphqlStep acc =
+    oneOf
+        [ Common.cLineComment "#" |> map (\t -> Loop (t :: acc))
+        , tripleDoubleString |> map (\t -> Loop (t :: acc))
+        , Common.doubleQuotedString |> map (\t -> Loop (t :: acc))
+        , Common.numberLiteral |> map (\t -> Loop (t :: acc))
+        , graphqlOperator |> map (\t -> Loop (t :: acc))
+        , graphqlPunctuation |> map (\t -> Loop (t :: acc))
+        , Common.upperIdentifier |> map (\n -> Loop (Token TypeName n :: acc))
+        , graphqlIdentOrKeyword |> map (\t -> Loop (t :: acc))
+        , Common.whitespaceToken |> map (\t -> Loop (t :: acc))
+        , Common.unknownChar |> map (\t -> Loop (t :: acc))
+        , succeed (Done acc) |. end
+        ]
+
+
+
+-- STRINGS
+
+
+tripleDoubleString : Parser Token
+tripleDoubleString =
+    succeed identity
+        |. symbol "\"\"\""
+        |= getChompedString (chompUntil "\"\"\"")
+        |. symbol "\"\"\""
+        |> map (\body -> Token StringLiteral ("\"\"\"" ++ body ++ "\"\"\""))
+
+
+
+-- KEYWORDS
+
+
+graphqlKeywords : Set String
+graphqlKeywords =
+    Set.fromList
+        [ "query", "mutation", "subscription", "fragment", "on", "type"
+        , "interface", "union", "enum", "scalar", "input", "extend"
+        , "implements", "directive", "repeatable", "schema"
+        ]
+
+
+graphqlBuiltins : Set String
+graphqlBuiltins =
+    Set.fromList
+        [ "true", "false", "null", "String", "Int", "Float", "Boolean", "ID"
+        ]
+
+
+graphqlIdentOrKeyword : Parser Token
+graphqlIdentOrKeyword =
+    getChompedString
+        (succeed ()
+            |. chompIf (\c -> Char.isAlpha c || c == '_')
+            |. chompWhile (\c -> Char.isAlphaNum c || c == '_')
+        )
+        |> map (\name ->
+            if Set.member name graphqlKeywords then
+                Token Keyword name
+            else if Set.member name graphqlBuiltins then
+                Token Builtin name
+            else
+                Token Variable name
+        )
+
+
+
+-- OPERATORS
+
+
+graphqlOperators : List String
+graphqlOperators =
+    [ "...", "=", "!", "|", "&", ":" ]
+
+
+graphqlOperator : Parser Token
+graphqlOperator =
+    Common.operatorOf graphqlOperators
+
+
+
+-- PUNCTUATION
+
+
+graphqlPunctuation : Parser Token
+graphqlPunctuation =
+    Common.punctuationOf "(){}[],@"

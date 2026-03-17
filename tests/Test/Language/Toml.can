@@ -1,0 +1,184 @@
+module Test.Language.Toml exposing (main, tests)
+
+
+{-| Tests for the Toml language tokenizer. -}
+
+
+import Basics exposing (..)
+import Code.Language.Toml as Toml
+import Code.Token exposing (Token(..), TokenType(..), concatTokens)
+import Expect
+import List
+import Test exposing (..)
+
+
+
+main : Test
+main =
+    tests
+
+
+tests : Test
+tests =
+    describe "Code.Language.Toml"
+        [ keywordTests
+        , propertyTests
+        , sectionTests
+        , commentTests
+        , stringTests
+        , roundtripTests
+        ]
+
+
+
+-- HELPERS
+
+
+hasToken : TokenType -> String -> List Token -> Bool
+hasToken ttype text tokens =
+    List.any (\(Token t s) -> t == ttype && s == text) tokens
+
+
+hasTokenOfType : TokenType -> String -> List Token -> Bool
+hasTokenOfType ttype prefix tokens =
+    List.any (\(Token t s) -> t == ttype && String.startsWith prefix s) tokens
+
+
+
+-- KEYWORD TESTS
+
+
+keywordTests : Test
+keywordTests =
+    describe "keywords"
+        [ test "true is a keyword" <|
+            \() ->
+                Toml.tokenize "true"
+                    |> hasToken Keyword "true"
+                    |> Expect.equal True
+        , test "false is a keyword" <|
+            \() ->
+                Toml.tokenize "false"
+                    |> hasToken Keyword "false"
+                    |> Expect.equal True
+        ]
+
+
+
+-- PROPERTY TESTS
+
+
+propertyTests : Test
+propertyTests =
+    describe "properties"
+        [ test "key in key-value pair is a Property" <|
+            \() ->
+                Toml.tokenize "key = \"value\""
+                    |> hasToken Property "key"
+                    |> Expect.equal True
+        , test "name in key-value pair is a Property" <|
+            \() ->
+                Toml.tokenize "name = \"foo\""
+                    |> hasToken Property "name"
+                    |> Expect.equal True
+        , test "port in key-value pair is a Property" <|
+            \() ->
+                Toml.tokenize "port = 8080"
+                    |> hasToken Property "port"
+                    |> Expect.equal True
+        ]
+
+
+
+-- SECTION TESTS
+
+
+sectionTests : Test
+sectionTests =
+    describe "sections"
+        [ test "[section] is MetaKeyword" <|
+            \() ->
+                Toml.tokenize "[section]"
+                    |> hasToken MetaKeyword "[section]"
+                    |> Expect.equal True
+        , test "[package] is MetaKeyword" <|
+            \() ->
+                Toml.tokenize "[package]"
+                    |> hasToken MetaKeyword "[package]"
+                    |> Expect.equal True
+        , test "[[array]] is MetaKeyword" <|
+            \() ->
+                Toml.tokenize "[[array]]"
+                    |> hasToken MetaKeyword "[[array]]"
+                    |> Expect.equal True
+        ]
+
+
+
+-- COMMENT TESTS
+
+
+commentTests : Test
+commentTests =
+    describe "comments"
+        [ test "hash comment" <|
+            \() ->
+                Toml.tokenize "# comment"
+                    |> hasToken Comment "# comment"
+                    |> Expect.equal True
+        , test "comment after value" <|
+            \() ->
+                Toml.tokenize "key = 1 # inline"
+                    |> hasToken Comment "# inline"
+                    |> Expect.equal True
+        ]
+
+
+
+-- STRING TESTS
+
+
+stringTests : Test
+stringTests =
+    describe "strings"
+        [ test "double quoted string" <|
+            \() ->
+                Toml.tokenize "\"hello\""
+                    |> hasToken StringLiteral "\"hello\""
+                    |> Expect.equal True
+        , test "single quoted string" <|
+            \() ->
+                Toml.tokenize "'hello'"
+                    |> hasToken StringLiteral "'hello'"
+                    |> Expect.equal True
+        ]
+
+
+
+-- ROUNDTRIP TESTS
+
+
+roundtripTests : Test
+roundtripTests =
+    describe "roundtrip"
+        [ test "key-value pair roundtrips" <|
+            \() ->
+                let source = "key = \"value\""
+                in concatTokens (Toml.tokenize source)
+                    |> Expect.equal source
+        , test "section with key roundtrips" <|
+            \() ->
+                let source = "[package]\nname = \"foo\""
+                in concatTokens (Toml.tokenize source)
+                    |> Expect.equal source
+        , test "numeric value roundtrips" <|
+            \() ->
+                let source = "port = 8080"
+                in concatTokens (Toml.tokenize source)
+                    |> Expect.equal source
+        , test "boolean value roundtrips" <|
+            \() ->
+                let source = "enabled = true"
+                in concatTokens (Toml.tokenize source)
+                    |> Expect.equal source
+        ]

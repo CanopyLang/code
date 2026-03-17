@@ -1,0 +1,443 @@
+module Test.Language.Canopy exposing (main, tests)
+
+
+{-| Extensive tests for the Canopy language tokenizer. Covers all 23
+keywords, operators, comments, strings, type names, and roundtrip
+invariants. -}
+
+
+import Basics exposing (..)
+import Code.Language.Canopy as Canopy
+import Code.Token exposing (Token(..), TokenType(..), concatTokens, tokenText, tokenType)
+import Expect
+import List
+import Test exposing (..)
+
+
+
+main : Test
+main =
+    tests
+
+
+tests : Test
+tests =
+    describe "Code.Language.Canopy"
+        [ keywordTests
+        , metaKeywordTests
+        , operatorTests
+        , stringTests
+        , commentTests
+        , numberTests
+        , typeNameTests
+        , roundtripTests
+        , realWorldTests
+        ]
+
+
+
+-- HELPERS
+
+
+hasToken : TokenType -> String -> List Token -> Bool
+hasToken ttype text tokens =
+    List.any (\(Token t s) -> t == ttype && s == text) tokens
+
+
+firstOfType : TokenType -> List Token -> Maybe String
+firstOfType ttype tokens =
+    case tokens of
+        [] ->
+            Nothing
+
+        (Token t s) :: rest ->
+            if t == ttype then
+                Just s
+            else
+                firstOfType ttype rest
+
+
+
+-- KEYWORD TESTS
+
+
+keywordTests : Test
+keywordTests =
+    describe "keywords"
+        [ test "type is a keyword" <|
+            \() ->
+                Canopy.tokenize "type"
+                    |> hasToken Keyword "type"
+                    |> Expect.equal True
+        , test "alias is a keyword" <|
+            \() ->
+                Canopy.tokenize "alias"
+                    |> hasToken Keyword "alias"
+                    |> Expect.equal True
+        , test "if is a keyword" <|
+            \() ->
+                Canopy.tokenize "if"
+                    |> hasToken Keyword "if"
+                    |> Expect.equal True
+        , test "then is a keyword" <|
+            \() ->
+                Canopy.tokenize "then"
+                    |> hasToken Keyword "then"
+                    |> Expect.equal True
+        , test "else is a keyword" <|
+            \() ->
+                Canopy.tokenize "else"
+                    |> hasToken Keyword "else"
+                    |> Expect.equal True
+        , test "case is a keyword" <|
+            \() ->
+                Canopy.tokenize "case"
+                    |> hasToken Keyword "case"
+                    |> Expect.equal True
+        , test "of is a keyword" <|
+            \() ->
+                Canopy.tokenize "of"
+                    |> hasToken Keyword "of"
+                    |> Expect.equal True
+        , test "let is a keyword" <|
+            \() ->
+                Canopy.tokenize "let"
+                    |> hasToken Keyword "let"
+                    |> Expect.equal True
+        , test "in is a keyword" <|
+            \() ->
+                Canopy.tokenize "in"
+                    |> hasToken Keyword "in"
+                    |> Expect.equal True
+        , test "port is a keyword" <|
+            \() ->
+                Canopy.tokenize "port"
+                    |> hasToken Keyword "port"
+                    |> Expect.equal True
+        , test "ffi is a keyword" <|
+            \() ->
+                Canopy.tokenize "ffi"
+                    |> hasToken Keyword "ffi"
+                    |> Expect.equal True
+        , test "ability is a keyword" <|
+            \() ->
+                Canopy.tokenize "ability"
+                    |> hasToken Keyword "ability"
+                    |> Expect.equal True
+        , test "impl is a keyword" <|
+            \() ->
+                Canopy.tokenize "impl"
+                    |> hasToken Keyword "impl"
+                    |> Expect.equal True
+        , test "effect is a keyword" <|
+            \() ->
+                Canopy.tokenize "effect"
+                    |> hasToken Keyword "effect"
+                    |> Expect.equal True
+        , test "where is a keyword" <|
+            \() ->
+                Canopy.tokenize "where"
+                    |> hasToken Keyword "where"
+                    |> Expect.equal True
+        , test "lazy is a keyword" <|
+            \() ->
+                Canopy.tokenize "lazy"
+                    |> hasToken Keyword "lazy"
+                    |> Expect.equal True
+        , test "deriving is a keyword" <|
+            \() ->
+                Canopy.tokenize "deriving"
+                    |> hasToken Keyword "deriving"
+                    |> Expect.equal True
+        ]
+
+
+
+-- META KEYWORD TESTS
+
+
+metaKeywordTests : Test
+metaKeywordTests =
+    describe "meta keywords"
+        [ test "module is a meta keyword" <|
+            \() ->
+                Canopy.tokenize "module"
+                    |> hasToken MetaKeyword "module"
+                    |> Expect.equal True
+        , test "import is a meta keyword" <|
+            \() ->
+                Canopy.tokenize "import"
+                    |> hasToken MetaKeyword "import"
+                    |> Expect.equal True
+        , test "exposing is a meta keyword" <|
+            \() ->
+                Canopy.tokenize "exposing"
+                    |> hasToken MetaKeyword "exposing"
+                    |> Expect.equal True
+        , test "as is a meta keyword" <|
+            \() ->
+                Canopy.tokenize "as"
+                    |> hasToken MetaKeyword "as"
+                    |> Expect.equal True
+        , test "foreign is a meta keyword" <|
+            \() ->
+                Canopy.tokenize "foreign"
+                    |> hasToken MetaKeyword "foreign"
+                    |> Expect.equal True
+        , test "javascript is a meta keyword" <|
+            \() ->
+                Canopy.tokenize "javascript"
+                    |> hasToken MetaKeyword "javascript"
+                    |> Expect.equal True
+        ]
+
+
+
+-- OPERATOR TESTS
+
+
+operatorTests : Test
+operatorTests =
+    describe "operators"
+        [ test "|> is an operator" <|
+            \() ->
+                Canopy.tokenize "|>"
+                    |> hasToken Operator "|>"
+                    |> Expect.equal True
+        , test "<| is an operator" <|
+            \() ->
+                Canopy.tokenize "<|"
+                    |> hasToken Operator "<|"
+                    |> Expect.equal True
+        , test ">> is an operator" <|
+            \() ->
+                Canopy.tokenize ">>"
+                    |> hasToken Operator ">>"
+                    |> Expect.equal True
+        , test "++ is an operator" <|
+            \() ->
+                Canopy.tokenize "++"
+                    |> hasToken Operator "++"
+                    |> Expect.equal True
+        , test ":: is an operator" <|
+            \() ->
+                Canopy.tokenize "::"
+                    |> hasToken Operator "::"
+                    |> Expect.equal True
+        , test "-> is an operator" <|
+            \() ->
+                Canopy.tokenize "->"
+                    |> hasToken Operator "->"
+                    |> Expect.equal True
+        , test "== is an operator" <|
+            \() ->
+                Canopy.tokenize "=="
+                    |> hasToken Operator "=="
+                    |> Expect.equal True
+        , test "/= is an operator" <|
+            \() ->
+                Canopy.tokenize "/="
+                    |> hasToken Operator "/="
+                    |> Expect.equal True
+        , test "&& is an operator" <|
+            \() ->
+                Canopy.tokenize "&&"
+                    |> hasToken Operator "&&"
+                    |> Expect.equal True
+        , test "|| is an operator" <|
+            \() ->
+                Canopy.tokenize "||"
+                    |> hasToken Operator "||"
+                    |> Expect.equal True
+        ]
+
+
+
+-- STRING TESTS
+
+
+stringTests : Test
+stringTests =
+    describe "strings"
+        [ test "double quoted string" <|
+            \() ->
+                Canopy.tokenize "\"hello\""
+                    |> hasToken StringLiteral "\"hello\""
+                    |> Expect.equal True
+        , test "string with escapes" <|
+            \() ->
+                Canopy.tokenize "\"he\\\"llo\""
+                    |> hasToken StringLiteral "\"he\\\"llo\""
+                    |> Expect.equal True
+        , test "triple quoted string" <|
+            \() ->
+                Canopy.tokenize "\"\"\"multi\nline\"\"\""
+                    |> hasToken StringLiteral "\"\"\"multi\nline\"\"\""
+                    |> Expect.equal True
+        , test "char literal" <|
+            \() ->
+                Canopy.tokenize "'a'"
+                    |> hasToken CharLiteral "'a'"
+                    |> Expect.equal True
+        , test "escaped char literal" <|
+            \() ->
+                Canopy.tokenize "'\\n'"
+                    |> hasToken CharLiteral "'\\n'"
+                    |> Expect.equal True
+        ]
+
+
+
+-- COMMENT TESTS
+
+
+commentTests : Test
+commentTests =
+    describe "comments"
+        [ test "line comment" <|
+            \() ->
+                Canopy.tokenize "-- hello"
+                    |> hasToken Comment "-- hello"
+                    |> Expect.equal True
+        , test "block comment" <|
+            \() ->
+                Canopy.tokenize "{- block -}"
+                    |> hasToken Comment "{- block -}"
+                    |> Expect.equal True
+        , test "doc comment" <|
+            \() ->
+                Canopy.tokenize "{-| doc -}"
+                    |> hasToken DocComment "{-| doc -}"
+                    |> Expect.equal True
+        , test "nested block comment" <|
+            \() ->
+                Canopy.tokenize "{- outer {- inner -} end -}"
+                    |> hasToken Comment "{- outer {- inner -} end -}"
+                    |> Expect.equal True
+        ]
+
+
+
+-- NUMBER TESTS
+
+
+numberTests : Test
+numberTests =
+    describe "numbers"
+        [ test "decimal integer" <|
+            \() ->
+                Canopy.tokenize "42"
+                    |> hasToken NumberLiteral "42"
+                    |> Expect.equal True
+        , test "hex integer" <|
+            \() ->
+                Canopy.tokenize "0xFF"
+                    |> hasToken NumberLiteral "0xFF"
+                    |> Expect.equal True
+        , test "float" <|
+            \() ->
+                Canopy.tokenize "3.14"
+                    |> hasToken NumberLiteral "3.14"
+                    |> Expect.equal True
+        ]
+
+
+
+-- TYPE NAME TESTS
+
+
+typeNameTests : Test
+typeNameTests =
+    describe "type names"
+        [ test "uppercase identifier is TypeName" <|
+            \() ->
+                Canopy.tokenize "Maybe"
+                    |> hasToken TypeName "Maybe"
+                    |> Expect.equal True
+        , test "Bool is TypeName" <|
+            \() ->
+                Canopy.tokenize "Bool"
+                    |> hasToken TypeName "Bool"
+                    |> Expect.equal True
+        ]
+
+
+
+-- ROUNDTRIP TESTS
+
+
+roundtripTests : Test
+roundtripTests =
+    describe "roundtrip"
+        [ test "simple expression roundtrips" <|
+            \() ->
+                let source = "if x then 1 else 2"
+                in concatTokens (Canopy.tokenize source)
+                    |> Expect.equal source
+        , test "module header roundtrips" <|
+            \() ->
+                let source = "module Main exposing (main)"
+                in concatTokens (Canopy.tokenize source)
+                    |> Expect.equal source
+        , test "function definition roundtrips" <|
+            \() ->
+                let source = "add a b = a + b"
+                in concatTokens (Canopy.tokenize source)
+                    |> Expect.equal source
+        , test "type definition roundtrips" <|
+            \() ->
+                let source = "type Maybe a = Just a | Nothing"
+                in concatTokens (Canopy.tokenize source)
+                    |> Expect.equal source
+        , test "string with escapes roundtrips" <|
+            \() ->
+                let source = "x = \"hello\\nworld\""
+                in concatTokens (Canopy.tokenize source)
+                    |> Expect.equal source
+        , test "comment roundtrips" <|
+            \() ->
+                let source = "-- a comment\nx = 1"
+                in concatTokens (Canopy.tokenize source)
+                    |> Expect.equal source
+        ]
+
+
+
+-- REAL-WORLD TESTS
+
+
+realWorldTests : Test
+realWorldTests =
+    describe "real-world snippets"
+        [ test "view function tokenizes correctly" <|
+            \() ->
+                let
+                    source = "view model =\n    Html.div [] [ Html.text model.name ]"
+                    tokens = Canopy.tokenize source
+                in
+                concatTokens tokens
+                    |> Expect.equal source
+        , test "type alias tokenizes correctly" <|
+            \() ->
+                let
+                    source = "type alias Model =\n    { name : String\n    , age : Int\n    }"
+                    tokens = Canopy.tokenize source
+                in
+                concatTokens tokens
+                    |> Expect.equal source
+        , test "import statement has MetaKeyword tokens" <|
+            \() ->
+                let
+                    tokens = Canopy.tokenize "import Html exposing (div, text)"
+                in
+                hasToken MetaKeyword "import" tokens
+                    |> Expect.equal True
+        , test "case expression has Keyword tokens" <|
+            \() ->
+                let
+                    tokens = Canopy.tokenize "case msg of\n    Click -> model"
+                in
+                hasToken Keyword "case" tokens
+                    && hasToken Keyword "of" tokens
+                    |> Expect.equal True
+        ]

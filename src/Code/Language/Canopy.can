@@ -1,0 +1,208 @@
+module Code.Language.Canopy exposing (language, tokenize)
+
+
+{-| Tokenizer for the Canopy language. Most thorough tokenizer in the
+package — covers all 23 keywords, nested block comments, doc comments,
+triple-quoted strings, char literals, operators, and type names.
+
+# Language
+@docs language, tokenize
+-}
+
+
+import Basics exposing (..)
+import Char
+import Code.Language.Common as Common
+import Code.Token exposing (Token(..), TokenType(..))
+import List
+import Parser exposing (..)
+import Set exposing (Set)
+
+
+
+-- LANGUAGE
+
+
+{-| Canopy language definition. -}
+language : { name : String, aliases : List String, tokenize : String -> List Token }
+language =
+    { name = "Canopy"
+    , aliases = [ "canopy", "can", "elm" ]
+    , tokenize = tokenize
+    }
+
+
+
+-- TOKENIZE
+
+
+{-| Tokenize Canopy source code. -}
+tokenize : String -> List Token
+tokenize input =
+    case Parser.run tokenizer input of
+        Ok tokens ->
+            tokens
+
+        Err _ ->
+            [ Token Plain input ]
+
+
+tokenizer : Parser (List Token)
+tokenizer =
+    loop [] tokenStep |> map List.reverse
+
+
+tokenStep : List Token -> Parser (Step (List Token) (List Token))
+tokenStep acc =
+    oneOf
+        [ docCommentParser |> map (\t -> Loop (t :: acc))
+        , nestedBlockComment |> map (\t -> Loop (t :: acc))
+        , lineCommentParser |> map (\t -> Loop (t :: acc))
+        , tripleQuotedString |> map (\t -> Loop (t :: acc))
+        , Common.doubleQuotedString |> map (\t -> Loop (t :: acc))
+        , charLiteralParser |> map (\t -> Loop (t :: acc))
+        , Common.numberLiteral |> map (\t -> Loop (t :: acc))
+        , canopyOperator |> map (\t -> Loop (t :: acc))
+        , canopyPunctuation |> map (\t -> Loop (t :: acc))
+        , upperIdent |> map (\t -> Loop (t :: acc))
+        , identOrKeyword |> map (\t -> Loop (t :: acc))
+        , Common.whitespaceToken |> map (\t -> Loop (t :: acc))
+        , Common.unknownChar |> map (\t -> Loop (t :: acc))
+        , succeed (Done acc) |. end
+        ]
+
+
+
+-- COMMENTS
+
+
+lineCommentParser : Parser Token
+lineCommentParser =
+    Common.cLineComment "--"
+
+
+docCommentParser : Parser Token
+docCommentParser =
+    succeed identity
+        |. symbol "{-|"
+        |= getChompedString (chompUntil "-}")
+        |. symbol "-}"
+        |> map (\body -> Token DocComment ("{-|" ++ body ++ "-}"))
+
+
+nestedBlockComment : Parser Token
+nestedBlockComment =
+    succeed identity
+        |. symbol "{-"
+        |= loop ( 1, "" ) nestedCommentStep
+        |> map (\body -> Token Comment ("{-" ++ body))
+
+
+nestedCommentStep : ( Int, String ) -> Parser (Step ( Int, String ) String)
+nestedCommentStep ( depth, acc ) =
+    oneOf
+        [ symbol "{-" |> map (\_ -> Loop ( depth + 1, acc ++ "{-" ))
+        , symbol "-}" |> map (\_ ->
+            if depth <= 1 then
+                Done (acc ++ "-}")
+            else
+                Loop ( depth - 1, acc ++ "-}" )
+          )
+        , getChompedString (chompIf (\_ -> True))
+            |> map (\c -> Loop ( depth, acc ++ c ))
+        ]
+
+
+
+-- STRINGS
+
+
+tripleQuotedString : Parser Token
+tripleQuotedString =
+    succeed identity
+        |. symbol "\"\"\""
+        |= getChompedString (chompUntil "\"\"\"")
+        |. symbol "\"\"\""
+        |> map (\body -> Token StringLiteral ("\"\"\"" ++ body ++ "\"\"\""))
+
+
+charLiteralParser : Parser Token
+charLiteralParser =
+    succeed identity
+        |. chompIf (\c -> c == '\'')
+        |= getChompedString
+            (oneOf
+                [ succeed () |. chompIf (\c -> c == '\\') |. chompIf (\_ -> True)
+                , succeed () |. chompIf (\c -> c /= '\'')
+                ]
+            )
+        |. chompIf (\c -> c == '\'')
+        |> map (\body -> Token CharLiteral ("'" ++ body ++ "'"))
+
+
+
+-- IDENTIFIERS AND KEYWORDS
+
+
+keywords : Set String
+keywords =
+    Set.fromList
+        [ "type", "alias", "port", "ffi", "ability", "impl"
+        , "if", "then", "else", "case", "of", "let", "in"
+        , "effect", "where", "lazy", "deriving"
+        ]
+
+
+metaKeywords : Set String
+metaKeywords =
+    Set.fromList
+        [ "module", "import", "exposing", "as", "foreign", "javascript" ]
+
+
+identOrKeyword : Parser Token
+identOrKeyword =
+    Common.lowerIdentifier
+        |> map classifyIdentifier
+
+
+classifyIdentifier : String -> Token
+classifyIdentifier name =
+    if Set.member name metaKeywords then
+        Token MetaKeyword name
+    else if Set.member name keywords then
+        Token Keyword name
+    else
+        Token Variable name
+
+
+upperIdent : Parser Token
+upperIdent =
+    Common.upperIdentifier |> map (\name -> Token TypeName name)
+
+
+
+-- OPERATORS
+
+
+canopyOperators : List String
+canopyOperators =
+    [ "|>", "<|", ">>", "<<", "++"
+    , "::", "->", "==", "/=", "&&", "||"
+    , ">=", "<=", "//", ">", "<"
+    , "+", "-", "*", "/"
+    , "=", "|", "\\", "."
+    ]
+
+
+canopyOperator : Parser Token
+canopyOperator =
+    Common.operatorOf canopyOperators
+
+
+
+-- PUNCTUATION
+
+
+canopyPunctuation : Parser Token
+canopyPunctuation =
+    Common.punctuationOf "(){}[],;:"

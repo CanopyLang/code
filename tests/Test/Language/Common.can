@@ -1,0 +1,185 @@
+module Test.Language.Common exposing (main, tests)
+
+
+{-| Tests for shared parser helpers in Code.Language.Common. -}
+
+
+import Basics exposing (..)
+import Code.Language.Common as Common
+import Code.Token exposing (Token(..), TokenType(..))
+import Expect
+import List
+import Parser
+import Test exposing (..)
+
+
+
+main : Test
+main =
+    tests
+
+
+tests : Test
+tests =
+    describe "Code.Language.Common"
+        [ commentTests
+        , stringTests
+        , numberTests
+        , identifierTests
+        , whitespaceTests
+        ]
+
+
+
+-- HELPERS
+
+
+runParser : Parser.Parser Token -> String -> Result (List Parser.DeadEnd) Token
+runParser parser input =
+    Parser.run parser input
+
+
+expectToken : TokenType -> String -> Result (List Parser.DeadEnd) Token -> Expect.Expectation
+expectToken expectedType expectedText result =
+    case result of
+        Ok (Token ttype text) ->
+            if ttype == expectedType && text == expectedText then
+                Expect.pass
+            else
+                Expect.fail
+                    ("Expected Token " ++ Debug.toString expectedType ++ " " ++ Debug.toString expectedText
+                        ++ " but got Token " ++ Debug.toString ttype ++ " " ++ Debug.toString text
+                    )
+
+        Err _ ->
+            Expect.fail "Parser failed"
+
+
+
+-- COMMENT TESTS
+
+
+commentTests : Test
+commentTests =
+    describe "comments"
+        [ test "cLineComment parses // comment" <|
+            \() ->
+                runParser (Common.cLineComment "//") "// hello"
+                    |> expectToken Comment "// hello"
+        , test "cLineComment parses -- comment" <|
+            \() ->
+                runParser (Common.cLineComment "--") "-- world"
+                    |> expectToken Comment "-- world"
+        , test "cBlockComment parses /* ... */" <|
+            \() ->
+                runParser (Common.cBlockComment "/*" "*/") "/* comment */"
+                    |> expectToken Comment "/* comment */"
+        ]
+
+
+
+-- STRING TESTS
+
+
+stringTests : Test
+stringTests =
+    describe "strings"
+        [ test "doubleQuotedString parses simple string" <|
+            \() ->
+                runParser Common.doubleQuotedString "\"hello\""
+                    |> expectToken StringLiteral "\"hello\""
+        , test "doubleQuotedString handles escapes" <|
+            \() ->
+                runParser Common.doubleQuotedString "\"he\\\"llo\""
+                    |> expectToken StringLiteral "\"he\\\"llo\""
+        , test "singleQuotedString parses simple string" <|
+            \() ->
+                runParser Common.singleQuotedString "'hello'"
+                    |> expectToken StringLiteral "'hello'"
+        , test "backtickString parses template literal" <|
+            \() ->
+                runParser Common.backtickString "`hello`"
+                    |> expectToken StringLiteral "`hello`"
+        ]
+
+
+
+-- NUMBER TESTS
+
+
+numberTests : Test
+numberTests =
+    describe "numbers"
+        [ test "intLiteral parses decimal" <|
+            \() ->
+                runParser Common.intLiteral "42"
+                    |> expectToken NumberLiteral "42"
+        , test "intLiteral parses hex" <|
+            \() ->
+                runParser Common.intLiteral "0xFF"
+                    |> expectToken NumberLiteral "0xFF"
+        , test "intLiteral parses octal" <|
+            \() ->
+                runParser Common.intLiteral "0o77"
+                    |> expectToken NumberLiteral "0o77"
+        , test "intLiteral parses binary" <|
+            \() ->
+                runParser Common.intLiteral "0b1010"
+                    |> expectToken NumberLiteral "0b1010"
+        , test "floatLiteral parses decimal float" <|
+            \() ->
+                runParser Common.floatLiteral "3.14"
+                    |> expectToken NumberLiteral "3.14"
+        , test "numberLiteral picks float over int when dot present" <|
+            \() ->
+                runParser Common.numberLiteral "1.5"
+                    |> expectToken NumberLiteral "1.5"
+        , test "numberLiteral picks int when no dot" <|
+            \() ->
+                runParser Common.numberLiteral "99"
+                    |> expectToken NumberLiteral "99"
+        ]
+
+
+
+-- IDENTIFIER TESTS
+
+
+identifierTests : Test
+identifierTests =
+    describe "identifiers"
+        [ test "lowerIdentifier parses lowercase start" <|
+            \() ->
+                Parser.run Common.lowerIdentifier "myVar"
+                    |> Expect.equal (Ok "myVar")
+        , test "upperIdentifier parses uppercase start" <|
+            \() ->
+                Parser.run Common.upperIdentifier "MyType"
+                    |> Expect.equal (Ok "MyType")
+        , test "lowerIdentifier includes underscores" <|
+            \() ->
+                Parser.run Common.lowerIdentifier "my_var"
+                    |> Expect.equal (Ok "my_var")
+        ]
+
+
+
+-- WHITESPACE TESTS
+
+
+whitespaceTests : Test
+whitespaceTests =
+    describe "whitespace"
+        [ test "whitespaceToken parses spaces" <|
+            \() ->
+                runParser Common.whitespaceToken "   x"
+                    |> expectToken Whitespace "   "
+        , test "whitespaceToken parses newline" <|
+            \() ->
+                runParser Common.whitespaceToken "\n"
+                    |> expectToken Whitespace "\n"
+        , test "unknownChar consumes one character" <|
+            \() ->
+                runParser Common.unknownChar "~rest"
+                    |> expectToken Plain "~"
+        ]

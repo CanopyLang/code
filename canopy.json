@@ -1,0 +1,65 @@
+{
+    "type": "package",
+    "name": "canopy/code",
+    "summary": "Syntax highlighting with tokenizers for 35 languages and customizable renderers",
+    "license": "BSD-3-Clause",
+    "version": "1.0.0",
+    "exposed-modules": {
+        "Core": [
+            "Code",
+            "Code.Token",
+            "Code.Language"
+        ],
+        "Rendering": [
+            "Code.Highlight",
+            "Code.Theme"
+        ],
+        "Languages": [
+            "Code.Language.Canopy",
+            "Code.Language.JavaScript",
+            "Code.Language.TypeScript",
+            "Code.Language.Html",
+            "Code.Language.Css",
+            "Code.Language.Json",
+            "Code.Language.Haskell",
+            "Code.Language.Python",
+            "Code.Language.Bash",
+            "Code.Language.Sql",
+            "Code.Language.Java",
+            "Code.Language.C",
+            "Code.Language.Cpp",
+            "Code.Language.CSharp",
+            "Code.Language.Go",
+            "Code.Language.Rust",
+            "Code.Language.Ruby",
+            "Code.Language.Php",
+            "Code.Language.Swift",
+            "Code.Language.Kotlin",
+            "Code.Language.Yaml",
+            "Code.Language.Xml",
+            "Code.Language.Markdown",
+            "Code.Language.Diff",
+            "Code.Language.Toml",
+            "Code.Language.Dockerfile",
+            "Code.Language.Lua",
+            "Code.Language.R",
+            "Code.Language.Elixir",
+            "Code.Language.Scala",
+            "Code.Language.GraphQL",
+            "Code.Language.Regex",
+            "Code.Language.Makefile",
+            "Code.Language.Ini",
+            "Code.Language.Protobuf"
+        ]
+    },
+    "canopy-version": "0.19.0 <= v < 0.20.0",
+    "dependencies": {
+        "canopy/core": "1.0.0 <= v < 2.0.0",
+        "canopy/css": "1.0.0 <= v < 2.0.0",
+        "canopy/html": "1.0.0 <= v < 2.0.0",
+        "canopy/parser": "1.0.0 <= v < 2.0.0"
+    },
+    "test-dependencies": {
+        "canopy/test": "1.0.0 <= v < 3.0.0"
+    }
+}

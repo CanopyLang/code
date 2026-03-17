@@ -1,0 +1,160 @@
+module Test.Language.Protobuf exposing (main, tests)
+
+{-| Tests for the Protobuf language tokenizer. -}
+
+import Basics exposing (..)
+import Code.Language.Protobuf as Protobuf
+import Code.Token exposing (Token(..), TokenType(..), concatTokens)
+import Expect
+import List
+import Test exposing (..)
+
+
+main : Test
+main =
+    tests
+
+
+tests : Test
+tests =
+    describe "Code.Language.Protobuf"
+        [ keywordTests
+        , stringTests
+        , commentTests
+        , operatorTests
+        , roundtripTests
+        ]
+
+
+
+-- HELPERS
+
+
+hasToken : TokenType -> String -> List Token -> Bool
+hasToken ttype text tokens =
+    List.any (\(Token t s) -> t == ttype && s == text) tokens
+
+
+
+-- KEYWORD TESTS
+
+
+keywordTests : Test
+keywordTests =
+    describe "keywords"
+        [ test "message is a keyword" <|
+            \() ->
+                Protobuf.tokenize "message"
+                    |> hasToken Keyword "message"
+                    |> Expect.equal True
+        , test "service is a keyword" <|
+            \() ->
+                Protobuf.tokenize "service"
+                    |> hasToken Keyword "service"
+                    |> Expect.equal True
+        , test "rpc is a keyword" <|
+            \() ->
+                Protobuf.tokenize "rpc"
+                    |> hasToken Keyword "rpc"
+                    |> Expect.equal True
+        , test "enum is a keyword" <|
+            \() ->
+                Protobuf.tokenize "enum"
+                    |> hasToken Keyword "enum"
+                    |> Expect.equal True
+        , test "syntax is a keyword" <|
+            \() ->
+                Protobuf.tokenize "syntax"
+                    |> hasToken Keyword "syntax"
+                    |> Expect.equal True
+        , test "string is a builtin" <|
+            \() ->
+                Protobuf.tokenize "string"
+                    |> hasToken Builtin "string"
+                    |> Expect.equal True
+        ]
+
+
+
+-- STRING TESTS
+
+
+stringTests : Test
+stringTests =
+    describe "strings"
+        [ test "double quoted string" <|
+            \() ->
+                Protobuf.tokenize "\"proto3\""
+                    |> hasToken StringLiteral "\"proto3\""
+                    |> Expect.equal True
+        , test "single quoted string" <|
+            \() ->
+                Protobuf.tokenize "'proto3'"
+                    |> hasToken StringLiteral "'proto3'"
+                    |> Expect.equal True
+        ]
+
+
+
+-- COMMENT TESTS
+
+
+commentTests : Test
+commentTests =
+    describe "comments"
+        [ test "line comment" <|
+            \() ->
+                Protobuf.tokenize "// comment"
+                    |> hasToken Comment "// comment"
+                    |> Expect.equal True
+        , test "block comment" <|
+            \() ->
+                Protobuf.tokenize "/* block */"
+                    |> hasToken Comment "/* block */"
+                    |> Expect.equal True
+        ]
+
+
+
+-- OPERATOR TESTS
+
+
+operatorTests : Test
+operatorTests =
+    describe "operators"
+        [ test "= is an operator" <|
+            \() ->
+                Protobuf.tokenize "="
+                    |> hasToken Operator "="
+                    |> Expect.equal True
+        , test "; is an operator" <|
+            \() ->
+                Protobuf.tokenize ";"
+                    |> hasToken Operator ";"
+                    |> Expect.equal True
+        ]
+
+
+
+-- ROUNDTRIP TESTS
+
+
+roundtripTests : Test
+roundtripTests =
+    describe "roundtrip"
+        [ test "syntax declaration roundtrips" <|
+            \() ->
+                let source = "syntax = \"proto3\";"
+                in concatTokens (Protobuf.tokenize source)
+                    |> Expect.equal source
+        , test "message definition roundtrips" <|
+            \() ->
+                let source = "message User { string name = 1; }"
+                in concatTokens (Protobuf.tokenize source)
+                    |> Expect.equal source
+        , test "service definition roundtrips" <|
+            \() ->
+                let source = "service Greeter { rpc SayHello (Request) returns (Reply); }"
+                in concatTokens (Protobuf.tokenize source)
+                    |> Expect.equal source
+        ]

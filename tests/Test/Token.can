@@ -1,0 +1,102 @@
+module Test.Token exposing (main, tests)
+
+
+{-| Tests for the Token module — accessors, constructors, and
+the roundtrip concatenation property. -}
+
+
+import Basics exposing (..)
+import Code.Token exposing (Token(..), TokenType(..), tokenText, tokenType, concatTokens)
+import Expect
+import List
+import Test exposing (..)
+
+
+
+main : Test
+main =
+    tests
+
+
+tests : Test
+tests =
+    describe "Code.Token"
+        [ accessorTests
+        , concatTests
+        ]
+
+
+
+-- ACCESSOR TESTS
+
+
+accessorTests : Test
+accessorTests =
+    describe "accessors"
+        [ test "tokenText extracts text from Keyword" <|
+            \() ->
+                tokenText (Token Keyword "if")
+                    |> Expect.equal "if"
+        , test "tokenText extracts text from StringLiteral" <|
+            \() ->
+                tokenText (Token StringLiteral "\"hello\"")
+                    |> Expect.equal "\"hello\""
+        , test "tokenType returns Keyword for keyword token" <|
+            \() ->
+                tokenType (Token Keyword "if")
+                    |> Expect.equal Keyword
+        , test "tokenType returns Plain for plain token" <|
+            \() ->
+                tokenType (Token Plain "x")
+                    |> Expect.equal Plain
+        , test "tokenType returns each variant correctly" <|
+            \() ->
+                let
+                    types =
+                        [ Keyword, Builtin, TypeName, Function, Variable
+                        , StringLiteral, CharLiteral, NumberLiteral
+                        , Operator, Punctuation, Comment, DocComment
+                        , Attribute, Tag, Property, Selector
+                        , MetaKeyword, Whitespace, Plain
+                        ]
+                in
+                List.map (\t -> tokenType (Token t "x")) types
+                    |> Expect.equal types
+        ]
+
+
+
+-- CONCAT TESTS
+
+
+concatTests : Test
+concatTests =
+    describe "concatTokens"
+        [ test "empty list returns empty string" <|
+            \() ->
+                concatTokens []
+                    |> Expect.equal ""
+        , test "single token returns its text" <|
+            \() ->
+                concatTokens [ Token Keyword "let" ]
+                    |> Expect.equal "let"
+        , test "multiple tokens concatenate in order" <|
+            \() ->
+                concatTokens
+                    [ Token Keyword "if"
+                    , Token Whitespace " "
+                    , Token Variable "x"
+                    , Token Whitespace " "
+                    , Token Keyword "then"
+                    ]
+                    |> Expect.equal "if x then"
+        , test "preserves all whitespace and punctuation" <|
+            \() ->
+                concatTokens
+                    [ Token Variable "foo"
+                    , Token Punctuation "("
+                    , Token NumberLiteral "42"
+                    , Token Punctuation ")"
+                    ]
+                    |> Expect.equal "foo(42)"
+        ]

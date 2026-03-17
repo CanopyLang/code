@@ -1,0 +1,134 @@
+module Test.Language.Ini exposing (main, tests)
+
+{-| Tests for the INI language tokenizer. -}
+
+import Basics exposing (..)
+import Code.Language.Ini as Ini
+import Code.Token exposing (Token(..), TokenType(..), concatTokens)
+import Expect
+import List
+import Test exposing (..)
+
+
+main : Test
+main =
+    tests
+
+
+tests : Test
+tests =
+    describe "Code.Language.Ini"
+        [ sectionTests
+        , propertyTests
+        , commentTests
+        , roundtripTests
+        ]
+
+
+
+-- HELPERS
+
+
+hasToken : TokenType -> String -> List Token -> Bool
+hasToken ttype text tokens =
+    List.any (\(Token t s) -> t == ttype && s == text) tokens
+
+
+
+-- SECTION TESTS
+
+
+sectionTests : Test
+sectionTests =
+    describe "sections"
+        [ test "[section] is a MetaKeyword" <|
+            \() ->
+                Ini.tokenize "[section]"
+                    |> hasToken MetaKeyword "[section]"
+                    |> Expect.equal True
+        , test "[database] is a MetaKeyword" <|
+            \() ->
+                Ini.tokenize "[database]"
+                    |> hasToken MetaKeyword "[database]"
+                    |> Expect.equal True
+        , test "[server] is a MetaKeyword" <|
+            \() ->
+                Ini.tokenize "[server]"
+                    |> hasToken MetaKeyword "[server]"
+                    |> Expect.equal True
+        , test "[global] is a MetaKeyword" <|
+            \() ->
+                Ini.tokenize "[global]"
+                    |> hasToken MetaKeyword "[global]"
+                    |> Expect.equal True
+        , test "[paths] is a MetaKeyword" <|
+            \() ->
+                Ini.tokenize "[paths]"
+                    |> hasToken MetaKeyword "[paths]"
+                    |> Expect.equal True
+        ]
+
+
+
+-- PROPERTY TESTS
+
+
+propertyTests : Test
+propertyTests =
+    describe "properties"
+        [ test "key is a Property" <|
+            \() ->
+                Ini.tokenize "key = value"
+                    |> hasToken Property "key"
+                    |> Expect.equal True
+        , test "host is a Property" <|
+            \() ->
+                Ini.tokenize "host = localhost"
+                    |> hasToken Property "host"
+                    |> Expect.equal True
+        ]
+
+
+
+-- COMMENT TESTS
+
+
+commentTests : Test
+commentTests =
+    describe "comments"
+        [ test "semicolon comment" <|
+            \() ->
+                Ini.tokenize "; comment"
+                    |> hasToken Comment "; comment"
+                    |> Expect.equal True
+        , test "hash comment" <|
+            \() ->
+                Ini.tokenize "# comment"
+                    |> hasToken Comment "# comment"
+                    |> Expect.equal True
+        ]
+
+
+
+-- ROUNDTRIP TESTS
+
+
+roundtripTests : Test
+roundtripTests =
+    describe "roundtrip"
+        [ test "section with key roundtrips" <|
+            \() ->
+                let source = "[section]\nkey = value"
+                in concatTokens (Ini.tokenize source)
+                    |> Expect.equal source
+        , test "comment with property roundtrips" <|
+            \() ->
+                let source = "; comment\nname = test"
+                in concatTokens (Ini.tokenize source)
+                    |> Expect.equal source
+        , test "database config roundtrips" <|
+            \() ->
+                let source = "[database]\nhost = localhost\nport = 5432"
+                in concatTokens (Ini.tokenize source)
+                    |> Expect.equal source
+        ]

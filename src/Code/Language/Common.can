@@ -1,0 +1,261 @@
+module Code.Language.Common exposing
+    ( cLineComment
+    , cBlockComment
+    , doubleQuotedString
+    , singleQuotedString
+    , backtickString
+    , intLiteral
+    , floatLiteral
+    , numberLiteral
+    , lowerIdentifier
+    , upperIdentifier
+    , whitespaceToken
+    , unknownChar
+    , keywordOrIdentifier
+    , operatorOf
+    , punctuationOf
+    )
+
+
+{-| Shared parser helpers for building language tokenizers.
+These cover common patterns like strings, numbers, comments,
+and identifiers used across most programming languages.
+
+# Comments
+@docs cLineComment, cBlockComment
+
+# Strings
+@docs doubleQuotedString, singleQuotedString, backtickString
+
+# Numbers
+@docs intLiteral, floatLiteral, numberLiteral
+
+# Identifiers
+@docs lowerIdentifier, upperIdentifier, keywordOrIdentifier
+
+# Operators and Punctuation
+@docs operatorOf, punctuationOf
+
+# Utilities
+@docs whitespaceToken, unknownChar
+-}
+
+
+import Basics exposing (..)
+import Char
+import Code.Token exposing (Token(..), TokenType(..))
+import Parser exposing (..)
+import Set exposing (Set)
+
+
+
+-- COMMENTS
+
+
+{-| Parse a C-style line comment starting with the given prefix. -}
+cLineComment : String -> Parser Token
+cLineComment prefix =
+    succeed identity
+        |. symbol prefix
+        |= getChompedString (chompUntilEndOr "\n")
+        |> map (\body -> Token Comment (prefix ++ body))
+
+
+{-| Parse a C-style block comment with given open/close delimiters. -}
+cBlockComment : String -> String -> Parser Token
+cBlockComment open close =
+    succeed identity
+        |. symbol open
+        |= getChompedString (chompUntil close)
+        |. symbol close
+        |> map (\body -> Token Comment (open ++ body ++ close))
+
+
+
+-- STRINGS
+
+
+{-| Parse a double-quoted string with backslash escapes. -}
+doubleQuotedString : Parser Token
+doubleQuotedString =
+    succeed identity
+        |. chompIf (\c -> c == '"')
+        |= mapChompedString (\s _ -> Token StringLiteral ("\"" ++ s)) (chompStringBody '"')
+
+
+chompStringBody : Char -> Parser ()
+chompStringBody quote =
+    loop () (chompStringStep quote)
+
+
+chompStringStep : Char -> () -> Parser (Step () ())
+chompStringStep quote _ =
+    oneOf
+        [ succeed (Done ())
+            |. chompIf (\c -> c == quote)
+        , succeed (Loop ())
+            |. chompIf (\c -> c == '\\')
+            |. chompIf (\_ -> True)
+        , succeed (Loop ())
+            |. chompIf (\c -> c /= quote && c /= '\\')
+        ]
+
+
+{-| Parse a single-quoted string with backslash escapes. -}
+singleQuotedString : Parser Token
+singleQuotedString =
+    succeed identity
+        |. chompIf (\c -> c == '\'')
+        |= mapChompedString (\s _ -> Token StringLiteral ("'" ++ s)) (chompStringBody '\'')
+
+
+{-| Parse a backtick template string (no interpolation parsing). -}
+backtickString : Parser Token
+backtickString =
+    succeed identity
+        |. chompIf (\c -> c == '`')
+        |= mapChompedString (\s _ -> Token StringLiteral ("`" ++ s)) (chompStringBody '`')
+
+
+
+-- NUMBERS
+
+
+{-| Parse an integer literal (decimal, hex, octal, binary). -}
+intLiteral : Parser Token
+intLiteral =
+    mapChompedString (\s _ -> Token NumberLiteral s) chompIntBody
+
+
+chompIntBody : Parser ()
+chompIntBody =
+    oneOf
+        [ succeed ()
+            |. symbol "0x"
+            |. chompWhile Char.isHexDigit
+        , succeed ()
+            |. symbol "0o"
+            |. chompWhile Char.isOctDigit
+        , succeed ()
+            |. symbol "0b"
+            |. chompWhile (\c -> c == '0' || c == '1')
+        , succeed ()
+            |. chompIf Char.isDigit
+            |. chompWhile Char.isDigit
+        ]
+
+
+{-| Parse a float literal with optional scientific notation. -}
+floatLiteral : Parser Token
+floatLiteral =
+    mapChompedString (\s _ -> Token NumberLiteral s) chompFloatBody
+
+
+chompFloatBody : Parser ()
+chompFloatBody =
+    succeed ()
+        |. chompIf Char.isDigit
+        |. chompWhile Char.isDigit
+        |. symbol "."
+        |. chompWhile Char.isDigit
+        |. oneOf
+            [ succeed ()
+                |. chompIf (\c -> c == 'e' || c == 'E')
+                |. oneOf
+                    [ chompIf (\c -> c == '+' || c == '-')
+                    , succeed ()
+                    ]
+                |. chompWhile Char.isDigit
+            , succeed ()
+            ]
+
+
+{-| Parse any number literal (tries float first, then int). -}
+numberLiteral : Parser Token
+numberLiteral =
+    oneOf
+        [ backtrackable floatLiteral
+        , intLiteral
+        ]
+
+
+
+-- IDENTIFIERS
+
+
+{-| Parse a lowercase-starting identifier. -}
+lowerIdentifier : Parser String
+lowerIdentifier =
+    getChompedString
+        (succeed ()
+            |. chompIf Char.isLower
+            |. chompWhile isIdentChar
+        )
+
+
+{-| Parse an uppercase-starting identifier. -}
+upperIdentifier : Parser String
+upperIdentifier =
+    getChompedString
+        (succeed ()
+            |. chompIf Char.isUpper
+            |. chompWhile isIdentChar
+        )
+
+
+isIdentChar : Char -> Bool
+isIdentChar c =
+    Char.isAlphaNum c || c == '_'
+
+
+{-| Parse an identifier and classify as Keyword or Variable based on keyword set. -}
+keywordOrIdentifier : Set String -> Parser Token
+keywordOrIdentifier keywords =
+    lowerIdentifier
+        |> map (\name ->
+            if Set.member name keywords then
+                Token Keyword name
+            else
+                Token Variable name
+        )
+
+
+
+-- OPERATORS AND PUNCTUATION
+
+
+{-| Try to match the longest operator from a list. -}
+operatorOf : List String -> Parser Token
+operatorOf ops =
+    oneOf (List.map (\op -> symbol op |> map (\_ -> Token Operator op)) (List.sortBy (\s -> negate (String.length s)) ops))
+
+
+{-| Match a single punctuation character from a string of candidates. -}
+punctuationOf : String -> Parser Token
+punctuationOf chars =
+    chompIf (\c -> String.contains (String.fromChar c) chars)
+        |> mapChompedString (\s _ -> Token Punctuation s)
+
+
+
+-- UTILITIES
+
+
+{-| Parse one or more whitespace characters as a Whitespace token. -}
+whitespaceToken : Parser Token
+whitespaceToken =
+    getChompedString (chompIf isSpace |. chompWhile isSpace)
+        |> map (\s -> Token Whitespace s)
+
+
+isSpace : Char -> Bool
+isSpace c =
+    c == ' ' || c == '\t' || c == '\n' || c == '\r'
+
+
+{-| Consume a single unknown character as a Plain token.
+This guarantees forward progress in the tokenizer loop. -}
+unknownChar : Parser Token
+unknownChar =
+    getChompedString (chompIf (\_ -> True))
+        |> map (\s -> Token Plain s)

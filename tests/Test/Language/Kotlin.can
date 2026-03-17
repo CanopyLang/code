@@ -1,0 +1,215 @@
+module Test.Language.Kotlin exposing (main, tests)
+
+
+{-| Tests for the Kotlin language tokenizer. -}
+
+
+import Basics exposing (..)
+import Code.Language.Kotlin as Kotlin
+import Code.Token exposing (Token(..), TokenType(..), concatTokens)
+import Expect
+import List
+import Test exposing (..)
+
+
+
+main : Test
+main =
+    tests
+
+
+tests : Test
+tests =
+    describe "Code.Language.Kotlin"
+        [ keywordTests
+        , builtinTests
+        , stringTests
+        , commentTests
+        , operatorTests
+        , annotationTests
+        , roundtripTests
+        ]
+
+
+
+-- HELPERS
+
+
+hasToken : TokenType -> String -> List Token -> Bool
+hasToken ttype text tokens =
+    List.any (\(Token t s) -> t == ttype && s == text) tokens
+
+
+
+-- KEYWORD TESTS
+
+
+keywordTests : Test
+keywordTests =
+    describe "keywords"
+        [ test "fun is a keyword" <|
+            \() ->
+                Kotlin.tokenize "fun"
+                    |> hasToken Keyword "fun"
+                    |> Expect.equal True
+        , test "val is a keyword" <|
+            \() ->
+                Kotlin.tokenize "val"
+                    |> hasToken Keyword "val"
+                    |> Expect.equal True
+        , test "var is a keyword" <|
+            \() ->
+                Kotlin.tokenize "var"
+                    |> hasToken Keyword "var"
+                    |> Expect.equal True
+        , test "class is a keyword" <|
+            \() ->
+                Kotlin.tokenize "class"
+                    |> hasToken Keyword "class"
+                    |> Expect.equal True
+        , test "when is a keyword" <|
+            \() ->
+                Kotlin.tokenize "when"
+                    |> hasToken Keyword "when"
+                    |> Expect.equal True
+        , test "if is a keyword" <|
+            \() ->
+                Kotlin.tokenize "if"
+                    |> hasToken Keyword "if"
+                    |> Expect.equal True
+        ]
+
+
+
+-- BUILTIN TESTS
+
+
+builtinTests : Test
+builtinTests =
+    describe "builtins"
+        [ test "println is a builtin" <|
+            \() ->
+                Kotlin.tokenize "println"
+                    |> hasToken Builtin "println"
+                    |> Expect.equal True
+        , test "listOf is a builtin" <|
+            \() ->
+                Kotlin.tokenize "listOf"
+                    |> hasToken Builtin "listOf"
+                    |> Expect.equal True
+        ]
+
+
+
+-- STRING TESTS
+
+
+stringTests : Test
+stringTests =
+    describe "strings"
+        [ test "double quoted string" <|
+            \() ->
+                Kotlin.tokenize "\"hello\""
+                    |> hasToken StringLiteral "\"hello\""
+                    |> Expect.equal True
+        , test "single quoted string" <|
+            \() ->
+                Kotlin.tokenize "'c'"
+                    |> hasToken StringLiteral "'c'"
+                    |> Expect.equal True
+        ]
+
+
+
+-- COMMENT TESTS
+
+
+commentTests : Test
+commentTests =
+    describe "comments"
+        [ test "line comment" <|
+            \() ->
+                Kotlin.tokenize "// comment"
+                    |> hasToken Comment "// comment"
+                    |> Expect.equal True
+        , test "block comment" <|
+            \() ->
+                Kotlin.tokenize "/* block */"
+                    |> hasToken Comment "/* block */"
+                    |> Expect.equal True
+        ]
+
+
+
+-- OPERATOR TESTS
+
+
+operatorTests : Test
+operatorTests =
+    describe "operators"
+        [ test "?: is an operator" <|
+            \() ->
+                Kotlin.tokenize "?:"
+                    |> hasToken Operator "?:"
+                    |> Expect.equal True
+        , test "== is an operator" <|
+            \() ->
+                Kotlin.tokenize "=="
+                    |> hasToken Operator "=="
+                    |> Expect.equal True
+        , test "-> is an operator" <|
+            \() ->
+                Kotlin.tokenize "->"
+                    |> hasToken Operator "->"
+                    |> Expect.equal True
+        ]
+
+
+
+-- ANNOTATION TESTS
+
+
+annotationTests : Test
+annotationTests =
+    describe "annotations"
+        [ test "@JvmStatic is an attribute" <|
+            \() ->
+                Kotlin.tokenize "@JvmStatic"
+                    |> hasToken Attribute "@JvmStatic"
+                    |> Expect.equal True
+        , test "@Override is an attribute" <|
+            \() ->
+                Kotlin.tokenize "@Override"
+                    |> hasToken Attribute "@Override"
+                    |> Expect.equal True
+        ]
+
+
+
+-- ROUNDTRIP TESTS
+
+
+roundtripTests : Test
+roundtripTests =
+    describe "roundtrip"
+        [ test "val declaration roundtrips" <|
+            \() ->
+                let source = "val x = 42"
+                in concatTokens (Kotlin.tokenize source)
+                    |> Expect.equal source
+        , test "fun declaration roundtrips" <|
+            \() ->
+                let source = "fun main() {}"
+                in concatTokens (Kotlin.tokenize source)
+                    |> Expect.equal source
+        , test "when expression roundtrips" <|
+            \() ->
+                let source = "when (x) { 1 -> \"one\" }"
+                in concatTokens (Kotlin.tokenize source)
+                    |> Expect.equal source
+        , test "class definition roundtrips" <|
+            \() ->
+                let source = "class Foo(val name: String)"
+                in concatTokens (Kotlin.tokenize source)
+                    |> Expect.equal source
+        ]

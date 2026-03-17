@@ -1,0 +1,156 @@
+module Code exposing
+    ( highlight
+    , highlightWith
+    , toHtml
+    , toHtmlWithTheme
+    , toHtmlWith
+    , toText
+    , forMarkdown
+    , forMarkdownWithTheme
+    , forMarkdownWith
+    )
+
+
+{-| Syntax highlighting for code blocks. Provides one-shot highlighting
+functions, customizable rendering, and markdown integration.
+
+By default, `toHtml` and `forMarkdown` use `canopy/css` scoped styles
+with the One Dark theme — no external CSS or `<style>` injection needed.
+Use `toHtmlWithTheme` or `forMarkdownWithTheme` to pick a different theme.
+
+For class-based rendering with external CSS, use `toHtmlWith` with
+`Highlight.defaultHtmlRenderer`.
+
+# One-Shot Highlighting
+@docs highlight, toHtml, toHtmlWithTheme, toText
+
+# Customizable Highlighting
+@docs highlightWith, toHtmlWith
+
+# Markdown Integration
+@docs forMarkdown, forMarkdownWithTheme, forMarkdownWith
+-}
+
+
+import Basics exposing (..)
+import Code.Highlight as Highlight exposing (Options, Renderer)
+import Code.Language as Language exposing (Language)
+import Code.Theme as Theme exposing (Theme)
+import Code.Token exposing (Token(..), TokenType(..))
+import Html
+import List
+import Maybe exposing (Maybe(..))
+
+
+
+-- ONE-SHOT HIGHLIGHTING
+
+
+{-| Tokenize source code by language name. Returns a plain token
+if the language is not recognized. -}
+highlight : String -> String -> List Token
+highlight langName source =
+    case Language.fromName langName of
+        Just lang ->
+            lang.tokenize source
+
+        Nothing ->
+            [ Token Plain source ]
+
+
+{-| Render source code as highlighted HTML by language name.
+Uses the One Dark theme with scoped `canopy/css` styles — no external
+CSS or `<style>` injection needed. Unknown languages render as plain text. -}
+toHtml : String -> String -> Html.Html msg
+toHtml langName source =
+    toHtmlWithTheme Theme.oneDark langName source
+
+
+{-| Render source code as highlighted HTML with a specific theme.
+Styles are applied via `Css.css` for automatic scoping.
+
+    import Code
+    import Code.Theme
+
+    view =
+        Code.toHtmlWithTheme Code.Theme.github "canopy" "type Msg = Inc | Dec"
+-}
+toHtmlWithTheme : Theme -> String -> String -> Html.Html msg
+toHtmlWithTheme theme langName source =
+    Highlight.renderStyledTokens theme (highlight langName source)
+
+
+{-| Extract plain text from source code (identity, but through the
+tokenizer pipeline to verify roundtrip correctness). -}
+toText : String -> String -> String
+toText langName source =
+    Highlight.renderTokens Highlight.plainTextRenderer (highlight langName source)
+
+
+
+-- CUSTOMIZABLE
+
+
+{-| Tokenize source code with a specific Language value. -}
+highlightWith : Language -> String -> List Token
+highlightWith lang source =
+    lang.tokenize source
+
+
+{-| Render source code with a custom renderer and options.
+For class-based rendering, pass `Highlight.defaultHtmlRenderer`.
+For styled rendering, pass `Highlight.defaultStyledRenderer theme`. -}
+toHtmlWith : Renderer (Html.Html msg) -> Options -> Language -> String -> Html.Html msg
+toHtmlWith renderer opts lang source =
+    Highlight.renderTokensWithOptions renderer opts (lang.tokenize source)
+
+
+
+-- MARKDOWN INTEGRATION
+
+
+{-| Drop-in code block renderer for `Markdown.Renderer.withCodeBlock`.
+Highlights code if a language is specified, otherwise renders as plain text.
+Uses the One Dark theme with scoped `canopy/css` styles.
+
+    import Code
+    import Markdown.Renderer
+
+    renderer =
+        Markdown.Renderer.defaultHtmlRenderer
+            |> Markdown.Renderer.withCodeBlock Code.forMarkdown
+-}
+forMarkdown : { language : Maybe String, code : String } -> Html.Html msg
+forMarkdown info =
+    forMarkdownWithTheme Theme.oneDark info
+
+
+{-| Theme-aware markdown code block renderer. -}
+forMarkdownWithTheme : Theme -> { language : Maybe String, code : String } -> Html.Html msg
+forMarkdownWithTheme theme info =
+    case info.language of
+        Just langName ->
+            toHtmlWithTheme theme langName info.code
+
+        Nothing ->
+            Highlight.renderStyledTokens theme [ Token Plain info.code ]
+
+
+{-| Customizable markdown code block renderer with a custom renderer and options. -}
+forMarkdownWith :
+    Renderer (Html.Html msg)
+    -> Options
+    -> { language : Maybe String, code : String }
+    -> Html.Html msg
+forMarkdownWith renderer opts info =
+    case info.language of
+        Just langName ->
+            case Language.fromName langName of
+                Just lang ->
+                    toHtmlWith renderer opts lang info.code
+
+                Nothing ->
+                    Highlight.renderTokens renderer [ Token Plain info.code ]
+
+        Nothing ->
+            Highlight.renderTokens renderer [ Token Plain info.code ]

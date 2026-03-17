@@ -1,0 +1,174 @@
+module Code.Language.Regex exposing (language, tokenize)
+
+
+{-| Tokenizer for regular expression patterns. Handles character classes,
+groups, quantifiers, anchors, escape sequences, and lookaround constructs.
+
+# Language
+@docs language, tokenize
+-}
+
+
+import Basics exposing (..)
+import Code.Token exposing (Token(..), TokenType(..))
+import List
+import Parser exposing (..)
+
+
+
+-- LANGUAGE
+
+
+{-| Regex language definition. -}
+language : { name : String, aliases : List String, tokenize : String -> List Token }
+language =
+    { name = "Regex"
+    , aliases = [ "regex", "regexp" ]
+    , tokenize = tokenize
+    }
+
+
+
+-- TOKENIZE
+
+
+{-| Tokenize a regular expression pattern. -}
+tokenize : String -> List Token
+tokenize input =
+    case Parser.run tokenizer input of
+        Ok tokens ->
+            tokens
+
+        Err _ ->
+            [ Token Plain input ]
+
+
+tokenizer : Parser (List Token)
+tokenizer =
+    loop [] regexStep |> map List.reverse
+
+
+regexStep : List Token -> Parser (Step (List Token) (List Token))
+regexStep acc =
+    oneOf
+        [ regexCharClass |> map (\t -> Loop (t :: acc))
+        , regexEscape |> map (\t -> Loop (t :: acc))
+        , regexGroupModifier |> map (\t -> Loop (t :: acc))
+        , regexQuantifier |> map (\t -> Loop (t :: acc))
+        , regexAnchor |> map (\t -> Loop (t :: acc))
+        , regexOperator |> map (\t -> Loop (t :: acc))
+        , regexPunctuation |> map (\t -> Loop (t :: acc))
+        , regexLiteral |> map (\t -> Loop (t :: acc))
+        , succeed (Done acc) |. end
+        ]
+
+
+
+-- CHARACTER CLASSES
+
+
+regexCharClass : Parser Token
+regexCharClass =
+    getChompedString
+        (succeed ()
+            |. chompIf (\c -> c == '[')
+            |. oneOf
+                [ chompIf (\c -> c == '^')
+                , succeed ()
+                ]
+            |. chompWhile (\c -> c /= ']')
+            |. chompIf (\c -> c == ']')
+        )
+        |> map (\s -> Token TypeName s)
+
+
+
+-- ESCAPE SEQUENCES
+
+
+regexEscape : Parser Token
+regexEscape =
+    getChompedString
+        (succeed ()
+            |. chompIf (\c -> c == '\\')
+            |. chompIf (\_ -> True)
+        )
+        |> map (\s -> Token Keyword s)
+
+
+
+-- GROUP MODIFIERS
+
+
+regexGroupModifier : Parser Token
+regexGroupModifier =
+    oneOf
+        [ symbol "(?<=" |> map (\_ -> Token Attribute "(?<=")
+        , symbol "(?<!" |> map (\_ -> Token Attribute "(?<!")
+        , symbol "(?:" |> map (\_ -> Token Attribute "(?:")
+        , symbol "(?=" |> map (\_ -> Token Attribute "(?=")
+        , symbol "(?!" |> map (\_ -> Token Attribute "(?!")
+        ]
+
+
+
+-- QUANTIFIERS
+
+
+regexQuantifier : Parser Token
+regexQuantifier =
+    getChompedString
+        (succeed ()
+            |. chompIf (\c -> c == '{')
+            |. chompWhile (\c -> c /= '}')
+            |. chompIf (\c -> c == '}')
+        )
+        |> map (\s -> Token Operator s)
+
+
+
+-- ANCHORS
+
+
+regexAnchor : Parser Token
+regexAnchor =
+    oneOf
+        [ symbol "^" |> map (\_ -> Token MetaKeyword "^")
+        , symbol "$" |> map (\_ -> Token MetaKeyword "$")
+        ]
+
+
+
+-- OPERATORS
+
+
+regexOperator : Parser Token
+regexOperator =
+    oneOf
+        [ symbol "*" |> map (\_ -> Token Operator "*")
+        , symbol "+" |> map (\_ -> Token Operator "+")
+        , symbol "?" |> map (\_ -> Token Operator "?")
+        , symbol "|" |> map (\_ -> Token Operator "|")
+        ]
+
+
+
+-- PUNCTUATION
+
+
+regexPunctuation : Parser Token
+regexPunctuation =
+    oneOf
+        [ symbol "(" |> map (\_ -> Token Punctuation "(")
+        , symbol ")" |> map (\_ -> Token Punctuation ")")
+        ]
+
+
+
+-- LITERALS
+
+
+regexLiteral : Parser Token
+regexLiteral =
+    getChompedString (chompIf (\_ -> True))
+        |> map (\s -> Token Plain s)

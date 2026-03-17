@@ -1,0 +1,181 @@
+module Test.Language.Rust exposing (main, tests)
+
+{-| Tests for the Rust language tokenizer. -}
+
+import Basics exposing (..)
+import Code.Language.Rust as Rust
+import Code.Token exposing (Token(..), TokenType(..), concatTokens)
+import Expect
+import List
+import Test exposing (..)
+
+
+main : Test
+main =
+    tests
+
+
+tests : Test
+tests =
+    describe "Code.Language.Rust"
+        [ keywordTests
+        , stringTests
+        , commentTests
+        , operatorTests
+        , lifetimeTests
+        , roundtripTests
+        ]
+
+
+
+-- HELPERS
+
+
+hasToken : TokenType -> String -> List Token -> Bool
+hasToken ttype text tokens =
+    List.any (\(Token t s) -> t == ttype && s == text) tokens
+
+
+
+-- KEYWORD TESTS
+
+
+keywordTests : Test
+keywordTests =
+    describe "keywords"
+        [ test "fn is a keyword" <|
+            \() ->
+                Rust.tokenize "fn"
+                    |> hasToken Keyword "fn"
+                    |> Expect.equal True
+        , test "let is a keyword" <|
+            \() ->
+                Rust.tokenize "let"
+                    |> hasToken Keyword "let"
+                    |> Expect.equal True
+        , test "mut is a keyword" <|
+            \() ->
+                Rust.tokenize "mut"
+                    |> hasToken Keyword "mut"
+                    |> Expect.equal True
+        , test "struct is a keyword" <|
+            \() ->
+                Rust.tokenize "struct"
+                    |> hasToken Keyword "struct"
+                    |> Expect.equal True
+        , test "impl is a keyword" <|
+            \() ->
+                Rust.tokenize "impl"
+                    |> hasToken Keyword "impl"
+                    |> Expect.equal True
+        , test "println is a builtin" <|
+            \() ->
+                Rust.tokenize "println"
+                    |> hasToken Builtin "println"
+                    |> Expect.equal True
+        ]
+
+
+
+-- STRING TESTS
+
+
+stringTests : Test
+stringTests =
+    describe "strings"
+        [ test "double quoted string" <|
+            \() ->
+                Rust.tokenize "\"hello\""
+                    |> hasToken StringLiteral "\"hello\""
+                    |> Expect.equal True
+        , test "char literal" <|
+            \() ->
+                Rust.tokenize "'c'"
+                    |> hasToken StringLiteral "'c'"
+                    |> Expect.equal True
+        ]
+
+
+
+-- COMMENT TESTS
+
+
+commentTests : Test
+commentTests =
+    describe "comments"
+        [ test "line comment" <|
+            \() ->
+                Rust.tokenize "// comment"
+                    |> hasToken Comment "// comment"
+                    |> Expect.equal True
+        , test "doc comment" <|
+            \() ->
+                Rust.tokenize "/// doc comment"
+                    |> hasToken DocComment "/// doc comment"
+                    |> Expect.equal True
+        ]
+
+
+
+-- OPERATOR TESTS
+
+
+operatorTests : Test
+operatorTests =
+    describe "operators"
+        [ test ":: is an operator" <|
+            \() ->
+                Rust.tokenize "::"
+                    |> hasToken Operator "::"
+                    |> Expect.equal True
+        , test "=> is an operator" <|
+            \() ->
+                Rust.tokenize "=>"
+                    |> hasToken Operator "=>"
+                    |> Expect.equal True
+        ]
+
+
+
+-- LIFETIME TESTS
+
+
+lifetimeTests : Test
+lifetimeTests =
+    describe "lifetimes"
+        [ test "'a produces Attribute token" <|
+            \() ->
+                Rust.tokenize "'a"
+                    |> hasToken Attribute "'a"
+                    |> Expect.equal True
+        , test "'static produces Attribute token" <|
+            \() ->
+                Rust.tokenize "'static"
+                    |> hasToken Attribute "'static"
+                    |> Expect.equal True
+        ]
+
+
+
+-- ROUNDTRIP TESTS
+
+
+roundtripTests : Test
+roundtripTests =
+    describe "roundtrip"
+        [ test "main function roundtrips" <|
+            \() ->
+                let source = "fn main() {}"
+                in concatTokens (Rust.tokenize source)
+                    |> Expect.equal source
+        , test "let binding roundtrips" <|
+            \() ->
+                let source = "let x: i32 = 42;"
+                in concatTokens (Rust.tokenize source)
+                    |> Expect.equal source
+        , test "struct definition roundtrips" <|
+            \() ->
+                let source = "struct Point { x: f64, y: f64 }"
+                in concatTokens (Rust.tokenize source)
+                    |> Expect.equal source
+        ]

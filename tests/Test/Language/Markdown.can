@@ -1,0 +1,142 @@
+module Test.Language.Markdown exposing (main, tests)
+
+
+{-| Tests for the Markdown language tokenizer. -}
+
+
+import Basics exposing (..)
+import Code.Language.Markdown as Markdown
+import Code.Token exposing (Token(..), TokenType(..), concatTokens)
+import Expect
+import List
+import Test exposing (..)
+
+
+
+main : Test
+main =
+    tests
+
+
+tests : Test
+tests =
+    describe "Code.Language.Markdown"
+        [ headingTests
+        , codeTests
+        , commentTests
+        , roundtripTests
+        ]
+
+
+
+-- HELPERS
+
+
+hasToken : TokenType -> String -> List Token -> Bool
+hasToken ttype text tokens =
+    List.any (\(Token t s) -> t == ttype && s == text) tokens
+
+
+hasTokenOfType : TokenType -> String -> List Token -> Bool
+hasTokenOfType ttype prefix tokens =
+    List.any (\(Token t s) -> t == ttype && String.startsWith prefix s) tokens
+
+
+
+-- HEADING TESTS
+
+
+headingTests : Test
+headingTests =
+    describe "headings"
+        [ test "# heading is a Keyword" <|
+            \() ->
+                Markdown.tokenize "# Hello"
+                    |> hasToken Keyword "# Hello"
+                    |> Expect.equal True
+        , test "## heading is a Keyword" <|
+            \() ->
+                Markdown.tokenize "## Section"
+                    |> hasToken Keyword "## Section"
+                    |> Expect.equal True
+        , test "### heading is a Keyword" <|
+            \() ->
+                Markdown.tokenize "### Subsection"
+                    |> hasToken Keyword "### Subsection"
+                    |> Expect.equal True
+        ]
+
+
+
+-- CODE TESTS
+
+
+codeTests : Test
+codeTests =
+    describe "code"
+        [ test "inline code in backticks is StringLiteral" <|
+            \() ->
+                Markdown.tokenize "`code`"
+                    |> hasToken StringLiteral "`code`"
+                    |> Expect.equal True
+        , test "fenced code block is StringLiteral" <|
+            \() ->
+                Markdown.tokenize "```\ncode\n```"
+                    |> hasToken StringLiteral "```\ncode\n```"
+                    |> Expect.equal True
+        , test "fenced code block with language is StringLiteral" <|
+            \() ->
+                Markdown.tokenize "```python\nprint(1)\n```"
+                    |> hasTokenOfType StringLiteral "```"
+                    |> Expect.equal True
+        ]
+
+
+
+-- COMMENT TESTS
+
+
+commentTests : Test
+commentTests =
+    describe "comments"
+        [ test "HTML comment is a Comment" <|
+            \() ->
+                Markdown.tokenize "<!-- comment -->"
+                    |> hasToken Comment "<!-- comment -->"
+                    |> Expect.equal True
+        , test "multi-word HTML comment is a Comment" <|
+            \() ->
+                Markdown.tokenize "<!-- this is hidden -->"
+                    |> hasToken Comment "<!-- this is hidden -->"
+                    |> Expect.equal True
+        ]
+
+
+
+-- ROUNDTRIP TESTS
+
+
+roundtripTests : Test
+roundtripTests =
+    describe "roundtrip"
+        [ test "heading roundtrips" <|
+            \() ->
+                let source = "# Hello World"
+                in concatTokens (Markdown.tokenize source)
+                    |> Expect.equal source
+        , test "plain text roundtrips" <|
+            \() ->
+                let source = "This is a paragraph of text."
+                in concatTokens (Markdown.tokenize source)
+                    |> Expect.equal source
+        , test "inline code roundtrips" <|
+            \() ->
+                let source = "`code`"
+                in concatTokens (Markdown.tokenize source)
+                    |> Expect.equal source
+        , test "heading with text roundtrips" <|
+            \() ->
+                let source = "# Title\n\nSome text here."
+                in concatTokens (Markdown.tokenize source)
+                    |> Expect.equal source
+        ]

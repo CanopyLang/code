@@ -1,0 +1,282 @@
+module Code.Highlight.Defaults exposing
+    ( defaultKeyword
+    , defaultBuiltin
+    , defaultTypeName
+    , defaultFunction
+    , defaultVariable
+    , defaultStringLiteral
+    , defaultCharLiteral
+    , defaultNumberLiteral
+    , defaultOperator
+    , defaultPunctuation
+    , defaultComment
+    , defaultDocComment
+    , defaultAttribute
+    , defaultTag
+    , defaultProperty
+    , defaultSelector
+    , defaultMetaKeyword
+    , defaultWhitespace
+    , defaultPlain
+    , defaultWrapper
+    , defaultWrapperWithOptions
+    , lineNumberedWrapper
+    , lineNumberedWrapperWithCount
+    , styledSpan
+    , styledWrapper
+    , styledWrapperWithLineNumbers
+    , styledBuildLineNumbers
+    )
+
+
+{-| Default HTML rendering functions for each token type. Provides both
+class-based renderers (for external CSS) and styled renderers (for
+`canopy/css` scoped styles).
+
+# Class-Based Token Renderers
+@docs defaultKeyword, defaultBuiltin, defaultTypeName, defaultFunction
+@docs defaultVariable, defaultStringLiteral, defaultCharLiteral, defaultNumberLiteral
+@docs defaultOperator, defaultPunctuation, defaultComment, defaultDocComment
+@docs defaultAttribute, defaultTag, defaultProperty, defaultSelector
+@docs defaultMetaKeyword, defaultWhitespace, defaultPlain
+
+# Class-Based Wrappers
+@docs defaultWrapper, defaultWrapperWithOptions, lineNumberedWrapper, lineNumberedWrapperWithCount
+
+# Styled Helpers
+@docs styledSpan, styledWrapper, styledWrapperWithLineNumbers, styledBuildLineNumbers
+-}
+
+
+import Basics exposing (..)
+import Code.Theme exposing (Theme)
+import Css
+import Css.Value exposing (flex_, zero)
+import Html
+import Html.Attributes
+import List
+import String
+
+
+
+-- STYLED HELPERS
+
+
+{-| Render text in a `<span>` with the given `Css.Style` list applied
+via `Css.css` for automatic scoping. -}
+styledSpan : List Css.Style -> String -> Html.Html msg
+styledSpan styles text =
+    Html.span [ Css.css styles ] [ Html.text text ]
+
+
+{-| Styled wrapper: `<pre>` with container styles and `<code>` with
+code styles, both applied via `Css.css`. -}
+styledWrapper : Theme -> List (Html.Html msg) -> Html.Html msg
+styledWrapper theme children =
+    Html.pre [ Css.css theme.container ]
+        [ Html.code [ Css.css theme.code ] children ]
+
+
+{-| Styled wrapper with a line number gutter. The gutter and line
+numbers use the theme's `lineNumberGutter` and `lineNumber` styles. -}
+styledWrapperWithLineNumbers : Theme -> Int -> Int -> List (Html.Html msg) -> Html.Html msg
+styledWrapperWithLineNumbers theme startLine lineCount children =
+    Html.pre [ Css.css (theme.container ++ [ Css.display flex_, Css.paddingLeft zero ]) ]
+        [ Html.span [ Css.css theme.lineNumberGutter ]
+            (styledBuildLineNumbers theme startLine lineCount)
+        , Html.code [ Css.css theme.code ] children
+        ]
+
+
+{-| Build styled line number elements from a start line and count. -}
+styledBuildLineNumbers : Theme -> Int -> Int -> List (Html.Html msg)
+styledBuildLineNumbers theme start total =
+    List.map
+        (\n -> Html.span [ Css.css theme.lineNumber ] [ Html.text (String.fromInt n) ])
+        (List.range start (start + total))
+
+
+
+-- CLASS-BASED TOKEN RENDERERS
+
+
+{-| Render a keyword token with class `code-keyword`. -}
+defaultKeyword : String -> Html.Html msg
+defaultKeyword text =
+    Html.span [ Html.Attributes.class "code-keyword" ] [ Html.text text ]
+
+
+{-| Render a builtin token with class `code-builtin`. -}
+defaultBuiltin : String -> Html.Html msg
+defaultBuiltin text =
+    Html.span [ Html.Attributes.class "code-builtin" ] [ Html.text text ]
+
+
+{-| Render a type name token with class `code-type`. -}
+defaultTypeName : String -> Html.Html msg
+defaultTypeName text =
+    Html.span [ Html.Attributes.class "code-type" ] [ Html.text text ]
+
+
+{-| Render a function name token with class `code-function`. -}
+defaultFunction : String -> Html.Html msg
+defaultFunction text =
+    Html.span [ Html.Attributes.class "code-function" ] [ Html.text text ]
+
+
+{-| Render a variable token with class `code-variable`. -}
+defaultVariable : String -> Html.Html msg
+defaultVariable text =
+    Html.span [ Html.Attributes.class "code-variable" ] [ Html.text text ]
+
+
+{-| Render a string literal token with class `code-string`. -}
+defaultStringLiteral : String -> Html.Html msg
+defaultStringLiteral text =
+    Html.span [ Html.Attributes.class "code-string" ] [ Html.text text ]
+
+
+{-| Render a char literal token with class `code-char`. -}
+defaultCharLiteral : String -> Html.Html msg
+defaultCharLiteral text =
+    Html.span [ Html.Attributes.class "code-char" ] [ Html.text text ]
+
+
+{-| Render a number literal token with class `code-number`. -}
+defaultNumberLiteral : String -> Html.Html msg
+defaultNumberLiteral text =
+    Html.span [ Html.Attributes.class "code-number" ] [ Html.text text ]
+
+
+{-| Render an operator token with class `code-operator`. -}
+defaultOperator : String -> Html.Html msg
+defaultOperator text =
+    Html.span [ Html.Attributes.class "code-operator" ] [ Html.text text ]
+
+
+{-| Render a punctuation token with class `code-punctuation`. -}
+defaultPunctuation : String -> Html.Html msg
+defaultPunctuation text =
+    Html.span [ Html.Attributes.class "code-punctuation" ] [ Html.text text ]
+
+
+{-| Render a comment token with class `code-comment`. -}
+defaultComment : String -> Html.Html msg
+defaultComment text =
+    Html.span [ Html.Attributes.class "code-comment" ] [ Html.text text ]
+
+
+{-| Render a doc comment token with class `code-doc-comment`. -}
+defaultDocComment : String -> Html.Html msg
+defaultDocComment text =
+    Html.span [ Html.Attributes.class "code-doc-comment" ] [ Html.text text ]
+
+
+{-| Render an attribute token with class `code-attribute`. -}
+defaultAttribute : String -> Html.Html msg
+defaultAttribute text =
+    Html.span [ Html.Attributes.class "code-attribute" ] [ Html.text text ]
+
+
+{-| Render an HTML tag name token with class `code-tag`. -}
+defaultTag : String -> Html.Html msg
+defaultTag text =
+    Html.span [ Html.Attributes.class "code-tag" ] [ Html.text text ]
+
+
+{-| Render a property token with class `code-property`. -}
+defaultProperty : String -> Html.Html msg
+defaultProperty text =
+    Html.span [ Html.Attributes.class "code-property" ] [ Html.text text ]
+
+
+{-| Render a CSS selector token with class `code-selector`. -}
+defaultSelector : String -> Html.Html msg
+defaultSelector text =
+    Html.span [ Html.Attributes.class "code-selector" ] [ Html.text text ]
+
+
+{-| Render a meta keyword token with class `code-meta`. -}
+defaultMetaKeyword : String -> Html.Html msg
+defaultMetaKeyword text =
+    Html.span [ Html.Attributes.class "code-meta" ] [ Html.text text ]
+
+
+{-| Render whitespace as plain text (no span wrapper). -}
+defaultWhitespace : String -> Html.Html msg
+defaultWhitespace text =
+    Html.text text
+
+
+{-| Render unrecognized text as plain text (no span wrapper). -}
+defaultPlain : String -> Html.Html msg
+defaultPlain text =
+    Html.text text
+
+
+
+-- CLASS-BASED WRAPPERS
+
+
+{-| Default wrapper: `<pre class="code-highlight"><code>...</code></pre>`. -}
+defaultWrapper : List (Html.Html msg) -> Html.Html msg
+defaultWrapper children =
+    Html.pre [ Html.Attributes.class "code-highlight" ]
+        [ Html.code [] children ]
+
+
+{-| Wrapper with configurable class name and optional line numbers. -}
+defaultWrapperWithOptions :
+    { lineNumbers : Bool, startLine : Int, className : String }
+    -> List (Html.Html msg)
+    -> Html.Html msg
+defaultWrapperWithOptions opts children =
+    if opts.lineNumbers then
+        lineNumberedWrapper opts children
+    else
+        Html.pre [ Html.Attributes.class opts.className ]
+            [ Html.code [] children ]
+
+
+{-| Wrapper that adds line number elements alongside code.
+Splits tokens into lines and prepends a line number gutter. -}
+lineNumberedWrapper :
+    { lineNumbers : Bool, startLine : Int, className : String }
+    -> List (Html.Html msg)
+    -> Html.Html msg
+lineNumberedWrapper opts children =
+    Html.pre [ Html.Attributes.class (opts.className ++ " code-line-numbers") ]
+        [ Html.span [ Html.Attributes.class "code-line-number-gutter" ]
+            (buildLineNumbers opts.startLine (countNewlines children))
+        , Html.code [] children
+        ]
+
+
+countNewlines : List (Html.Html msg) -> Int
+countNewlines _ =
+    0
+
+
+buildLineNumbers : Int -> Int -> List (Html.Html msg)
+buildLineNumbers start total =
+    List.map
+        (\n ->
+            Html.span [ Html.Attributes.class "code-line-number" ]
+                [ Html.text (String.fromInt n) ]
+        )
+        (List.range start (start + total))
+
+
+{-| Wrapper with accurate line numbers using a pre-computed line count.
+Called by `Highlight.renderTokensWithOptions` which counts newlines from tokens. -}
+lineNumberedWrapperWithCount :
+    { lineNumbers : Bool, startLine : Int, className : String }
+    -> Int
+    -> List (Html.Html msg)
+    -> Html.Html msg
+lineNumberedWrapperWithCount opts lineCount children =
+    Html.pre [ Html.Attributes.class (opts.className ++ " code-line-numbers") ]
+        [ Html.span [ Html.Attributes.class "code-line-number-gutter" ]
+            (buildLineNumbers opts.startLine lineCount)
+        , Html.code [] children
+        ]

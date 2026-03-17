@@ -1,0 +1,181 @@
+module Test.Language.Ruby exposing (main, tests)
+
+{-| Tests for the Ruby language tokenizer. -}
+
+import Basics exposing (..)
+import Code.Language.Ruby as Ruby
+import Code.Token exposing (Token(..), TokenType(..), concatTokens)
+import Expect
+import List
+import Test exposing (..)
+
+
+main : Test
+main =
+    tests
+
+
+tests : Test
+tests =
+    describe "Code.Language.Ruby"
+        [ keywordTests
+        , stringTests
+        , commentTests
+        , operatorTests
+        , symbolTests
+        , roundtripTests
+        ]
+
+
+
+-- HELPERS
+
+
+hasToken : TokenType -> String -> List Token -> Bool
+hasToken ttype text tokens =
+    List.any (\(Token t s) -> t == ttype && s == text) tokens
+
+
+
+-- KEYWORD TESTS
+
+
+keywordTests : Test
+keywordTests =
+    describe "keywords"
+        [ test "def is a keyword" <|
+            \() ->
+                Ruby.tokenize "def"
+                    |> hasToken Keyword "def"
+                    |> Expect.equal True
+        , test "class is a keyword" <|
+            \() ->
+                Ruby.tokenize "class"
+                    |> hasToken Keyword "class"
+                    |> Expect.equal True
+        , test "if is a keyword" <|
+            \() ->
+                Ruby.tokenize "if"
+                    |> hasToken Keyword "if"
+                    |> Expect.equal True
+        , test "end is a keyword" <|
+            \() ->
+                Ruby.tokenize "end"
+                    |> hasToken Keyword "end"
+                    |> Expect.equal True
+        , test "do is a keyword" <|
+            \() ->
+                Ruby.tokenize "do"
+                    |> hasToken Keyword "do"
+                    |> Expect.equal True
+        , test "puts is a builtin" <|
+            \() ->
+                Ruby.tokenize "puts"
+                    |> hasToken Builtin "puts"
+                    |> Expect.equal True
+        ]
+
+
+
+-- STRING TESTS
+
+
+stringTests : Test
+stringTests =
+    describe "strings"
+        [ test "double quoted string" <|
+            \() ->
+                Ruby.tokenize "\"hello\""
+                    |> hasToken StringLiteral "\"hello\""
+                    |> Expect.equal True
+        , test "single quoted string" <|
+            \() ->
+                Ruby.tokenize "'hello'"
+                    |> hasToken StringLiteral "'hello'"
+                    |> Expect.equal True
+        ]
+
+
+
+-- COMMENT TESTS
+
+
+commentTests : Test
+commentTests =
+    describe "comments"
+        [ test "hash comment" <|
+            \() ->
+                Ruby.tokenize "# comment"
+                    |> hasToken Comment "# comment"
+                    |> Expect.equal True
+        , test "hash comment with content" <|
+            \() ->
+                Ruby.tokenize "# this is a comment"
+                    |> hasToken Comment "# this is a comment"
+                    |> Expect.equal True
+        ]
+
+
+
+-- OPERATOR TESTS
+
+
+operatorTests : Test
+operatorTests =
+    describe "operators"
+        [ test "== is an operator" <|
+            \() ->
+                Ruby.tokenize "=="
+                    |> hasToken Operator "=="
+                    |> Expect.equal True
+        , test "<=> is an operator" <|
+            \() ->
+                Ruby.tokenize "<=>"
+                    |> hasToken Operator "<=>"
+                    |> Expect.equal True
+        ]
+
+
+
+-- SYMBOL TESTS
+
+
+symbolTests : Test
+symbolTests =
+    describe "symbols"
+        [ test ":name produces Attribute token" <|
+            \() ->
+                Ruby.tokenize ":name"
+                    |> hasToken Attribute ":name"
+                    |> Expect.equal True
+        , test ":foo produces Attribute token" <|
+            \() ->
+                Ruby.tokenize ":foo"
+                    |> hasToken Attribute ":foo"
+                    |> Expect.equal True
+        ]
+
+
+
+-- ROUNDTRIP TESTS
+
+
+roundtripTests : Test
+roundtripTests =
+    describe "roundtrip"
+        [ test "method definition roundtrips" <|
+            \() ->
+                let source = "def hello; puts \"hi\"; end"
+                in concatTokens (Ruby.tokenize source)
+                    |> Expect.equal source
+        , test "class inheritance roundtrips" <|
+            \() ->
+                let source = "class Foo < Bar; end"
+                in concatTokens (Ruby.tokenize source)
+                    |> Expect.equal source
+        , test "array map roundtrips" <|
+            \() ->
+                let source = "x = [1, 2, 3].map { |n| n * 2 }"
+                in concatTokens (Ruby.tokenize source)
+                    |> Expect.equal source
+        ]

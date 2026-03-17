@@ -1,0 +1,204 @@
+module Test.Language.Lua exposing (main, tests)
+
+
+{-| Tests for the Lua language tokenizer. -}
+
+
+import Basics exposing (..)
+import Code.Language.Lua as Lua
+import Code.Token exposing (Token(..), TokenType(..), concatTokens)
+import Expect
+import List
+import Test exposing (..)
+
+
+
+main : Test
+main =
+    tests
+
+
+tests : Test
+tests =
+    describe "Code.Language.Lua"
+        [ keywordTests
+        , builtinTests
+        , commentTests
+        , stringTests
+        , operatorTests
+        , roundtripTests
+        ]
+
+
+
+-- HELPERS
+
+
+hasToken : TokenType -> String -> List Token -> Bool
+hasToken ttype text tokens =
+    List.any (\(Token t s) -> t == ttype && s == text) tokens
+
+
+
+-- KEYWORD TESTS
+
+
+keywordTests : Test
+keywordTests =
+    describe "keywords"
+        [ test "function is a keyword" <|
+            \() ->
+                Lua.tokenize "function"
+                    |> hasToken Keyword "function"
+                    |> Expect.equal True
+        , test "local is a keyword" <|
+            \() ->
+                Lua.tokenize "local"
+                    |> hasToken Keyword "local"
+                    |> Expect.equal True
+        , test "if is a keyword" <|
+            \() ->
+                Lua.tokenize "if"
+                    |> hasToken Keyword "if"
+                    |> Expect.equal True
+        , test "then is a keyword" <|
+            \() ->
+                Lua.tokenize "then"
+                    |> hasToken Keyword "then"
+                    |> Expect.equal True
+        , test "end is a keyword" <|
+            \() ->
+                Lua.tokenize "end"
+                    |> hasToken Keyword "end"
+                    |> Expect.equal True
+        , test "for is a keyword" <|
+            \() ->
+                Lua.tokenize "for"
+                    |> hasToken Keyword "for"
+                    |> Expect.equal True
+        ]
+
+
+
+-- BUILTIN TESTS
+
+
+builtinTests : Test
+builtinTests =
+    describe "builtins"
+        [ test "print is a builtin" <|
+            \() ->
+                Lua.tokenize "print"
+                    |> hasToken Builtin "print"
+                    |> Expect.equal True
+        , test "pairs is a builtin" <|
+            \() ->
+                Lua.tokenize "pairs"
+                    |> hasToken Builtin "pairs"
+                    |> Expect.equal True
+        , test "nil is a builtin" <|
+            \() ->
+                Lua.tokenize "nil"
+                    |> hasToken Builtin "nil"
+                    |> Expect.equal True
+        ]
+
+
+
+-- COMMENT TESTS
+
+
+commentTests : Test
+commentTests =
+    describe "comments"
+        [ test "line comment" <|
+            \() ->
+                Lua.tokenize "-- comment"
+                    |> hasToken Comment "-- comment"
+                    |> Expect.equal True
+        , test "block comment" <|
+            \() ->
+                Lua.tokenize "--[[ block comment ]]"
+                    |> hasToken Comment "--[[ block comment ]]"
+                    |> Expect.equal True
+        ]
+
+
+
+-- STRING TESTS
+
+
+stringTests : Test
+stringTests =
+    describe "strings"
+        [ test "double quoted string" <|
+            \() ->
+                Lua.tokenize "\"hello\""
+                    |> hasToken StringLiteral "\"hello\""
+                    |> Expect.equal True
+        , test "single quoted string" <|
+            \() ->
+                Lua.tokenize "'hello'"
+                    |> hasToken StringLiteral "'hello'"
+                    |> Expect.equal True
+        , test "long string" <|
+            \() ->
+                Lua.tokenize "[[long string]]"
+                    |> hasToken StringLiteral "[[long string]]"
+                    |> Expect.equal True
+        ]
+
+
+
+-- OPERATOR TESTS
+
+
+operatorTests : Test
+operatorTests =
+    describe "operators"
+        [ test ".. is an operator" <|
+            \() ->
+                Lua.tokenize ".."
+                    |> hasToken Operator ".."
+                    |> Expect.equal True
+        , test "== is an operator" <|
+            \() ->
+                Lua.tokenize "=="
+                    |> hasToken Operator "=="
+                    |> Expect.equal True
+        , test "~= is an operator" <|
+            \() ->
+                Lua.tokenize "~="
+                    |> hasToken Operator "~="
+                    |> Expect.equal True
+        ]
+
+
+
+-- ROUNDTRIP TESTS
+
+
+roundtripTests : Test
+roundtripTests =
+    describe "roundtrip"
+        [ test "local declaration roundtrips" <|
+            \() ->
+                let source = "local x = 42"
+                in concatTokens (Lua.tokenize source)
+                    |> Expect.equal source
+        , test "function declaration roundtrips" <|
+            \() ->
+                let source = "function foo() end"
+                in concatTokens (Lua.tokenize source)
+                    |> Expect.equal source
+        , test "for loop roundtrips" <|
+            \() ->
+                let source = "for i = 1, 10 do print(i) end"
+                in concatTokens (Lua.tokenize source)
+                    |> Expect.equal source
+        , test "if-then-end roundtrips" <|
+            \() ->
+                let source = "if x then return true end"
+                in concatTokens (Lua.tokenize source)
+                    |> Expect.equal source
+        ]

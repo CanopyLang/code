@@ -1,0 +1,153 @@
+module Code.Language.C exposing (language, tokenize)
+
+
+{-| Tokenizer for C source code. Handles keywords, preprocessor directives,
+string and character literals, operators, and C-specific syntax.
+
+# Language
+@docs language, tokenize
+-}
+
+
+import Basics exposing (..)
+import Char
+import Code.Language.Common as Common
+import Code.Token exposing (Token(..), TokenType(..))
+import List
+import Parser exposing (..)
+import Set exposing (Set)
+
+
+
+-- LANGUAGE
+
+
+{-| C language definition. -}
+language : { name : String, aliases : List String, tokenize : String -> List Token }
+language =
+    { name = "C"
+    , aliases = [ "c" ]
+    , tokenize = tokenize
+    }
+
+
+
+-- TOKENIZE
+
+
+{-| Tokenize C source code. -}
+tokenize : String -> List Token
+tokenize input =
+    case Parser.run tokenizer input of
+        Ok tokens ->
+            tokens
+
+        Err _ ->
+            [ Token Plain input ]
+
+
+tokenizer : Parser (List Token)
+tokenizer =
+    loop [] cStep |> map List.reverse
+
+
+cStep : List Token -> Parser (Step (List Token) (List Token))
+cStep acc =
+    oneOf
+        [ Common.cLineComment "//" |> map (\t -> Loop (t :: acc))
+        , Common.cBlockComment "/*" "*/" |> map (\t -> Loop (t :: acc))
+        , Common.doubleQuotedString |> map (\t -> Loop (t :: acc))
+        , Common.singleQuotedString |> map (\t -> Loop (t :: acc))
+        , cPreprocessor |> map (\t -> Loop (t :: acc))
+        , Common.numberLiteral |> map (\t -> Loop (t :: acc))
+        , cOperator |> map (\t -> Loop (t :: acc))
+        , cPunctuation |> map (\t -> Loop (t :: acc))
+        , Common.upperIdentifier |> map (\n -> Loop (Token TypeName n :: acc))
+        , cIdentOrKeyword |> map (\t -> Loop (t :: acc))
+        , Common.whitespaceToken |> map (\t -> Loop (t :: acc))
+        , Common.unknownChar |> map (\t -> Loop (t :: acc))
+        , succeed (Done acc) |. end
+        ]
+
+
+
+-- PREPROCESSOR
+
+
+cPreprocessor : Parser Token
+cPreprocessor =
+    getChompedString
+        (succeed ()
+            |. chompIf (\c -> c == '#')
+            |. chompWhile (\c -> Char.isAlpha c)
+        )
+        |> map (\s -> Token MetaKeyword s)
+
+
+
+-- KEYWORDS
+
+
+cKeywords : Set String
+cKeywords =
+    Set.fromList
+        [ "auto", "break", "case", "const", "continue", "default", "do"
+        , "else", "enum", "extern", "for", "goto", "if", "inline"
+        , "register", "restrict", "return", "sizeof", "static", "struct"
+        , "switch", "typedef", "union", "unsigned", "void", "volatile"
+        , "while", "signed", "long", "short", "int", "char", "float"
+        , "double"
+        ]
+
+
+cBuiltins : Set String
+cBuiltins =
+    Set.fromList
+        [ "NULL", "true", "false", "stdin", "stdout", "stderr", "printf"
+        , "fprintf", "sprintf", "malloc", "calloc", "realloc", "free"
+        , "memcpy", "memset", "strlen", "strcmp", "strcpy", "sizeof"
+        ]
+
+
+cIdentOrKeyword : Parser Token
+cIdentOrKeyword =
+    getChompedString
+        (succeed ()
+            |. chompIf (\c -> Char.isAlpha c || c == '_')
+            |. chompWhile (\c -> Char.isAlphaNum c || c == '_')
+        )
+        |> map (\name ->
+            if Set.member name cKeywords then
+                Token Keyword name
+            else if Set.member name cBuiltins then
+                Token Builtin name
+            else
+                Token Variable name
+        )
+
+
+
+-- OPERATORS
+
+
+cOperators : List String
+cOperators =
+    [ ">>=", "<<=", "->", "==", "!=", ">=", "<=", "&&", "||"
+    , "++", "--", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^="
+    , ">>", "<<", ">", "<", "+", "-", "*", "/", "%"
+    , "&", "|", "^", "~", "!", "=", "."
+    ]
+
+
+cOperator : Parser Token
+cOperator =
+    Common.operatorOf cOperators
+
+
+
+-- PUNCTUATION
+
+
+cPunctuation : Parser Token
+cPunctuation =
+    Common.punctuationOf "(){}[];,"

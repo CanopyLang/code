@@ -1,0 +1,181 @@
+module Code.Language.Php exposing (language, tokenize)
+
+
+{-| Tokenizer for PHP source code. Handles keywords, variables with `$` prefix,
+doc comments, multiple comment styles, and PHP-specific operators.
+
+# Language
+@docs language, tokenize
+-}
+
+
+import Basics exposing (..)
+import Char
+import Code.Language.Common as Common
+import Code.Token exposing (Token(..), TokenType(..))
+import List
+import Parser exposing (..)
+import Set exposing (Set)
+
+
+
+-- LANGUAGE
+
+
+{-| PHP language definition. -}
+language : { name : String, aliases : List String, tokenize : String -> List Token }
+language =
+    { name = "PHP"
+    , aliases = [ "php" ]
+    , tokenize = tokenize
+    }
+
+
+
+-- TOKENIZE
+
+
+{-| Tokenize PHP source code. -}
+tokenize : String -> List Token
+tokenize input =
+    case Parser.run tokenizer input of
+        Ok tokens ->
+            tokens
+
+        Err _ ->
+            [ Token Plain input ]
+
+
+tokenizer : Parser (List Token)
+tokenizer =
+    loop [] phpStep |> map List.reverse
+
+
+phpStep : List Token -> Parser (Step (List Token) (List Token))
+phpStep acc =
+    oneOf
+        [ phpDocComment |> map (\t -> Loop (t :: acc))
+        , Common.cLineComment "//" |> map (\t -> Loop (t :: acc))
+        , Common.cLineComment "#" |> map (\t -> Loop (t :: acc))
+        , Common.cBlockComment "/*" "*/" |> map (\t -> Loop (t :: acc))
+        , Common.doubleQuotedString |> map (\t -> Loop (t :: acc))
+        , Common.singleQuotedString |> map (\t -> Loop (t :: acc))
+        , phpVariable |> map (\t -> Loop (t :: acc))
+        , Common.numberLiteral |> map (\t -> Loop (t :: acc))
+        , phpOperator |> map (\t -> Loop (t :: acc))
+        , phpPunctuation |> map (\t -> Loop (t :: acc))
+        , Common.upperIdentifier |> map (\n -> Loop (Token TypeName n :: acc))
+        , phpIdentOrKeyword |> map (\t -> Loop (t :: acc))
+        , Common.whitespaceToken |> map (\t -> Loop (t :: acc))
+        , Common.unknownChar |> map (\t -> Loop (t :: acc))
+        , succeed (Done acc) |. end
+        ]
+
+
+
+-- COMMENTS
+
+
+phpDocComment : Parser Token
+phpDocComment =
+    succeed identity
+        |. symbol "/**"
+        |= getChompedString (chompUntil "*/")
+        |. symbol "*/"
+        |> map (\body -> Token DocComment ("/**" ++ body ++ "*/"))
+
+
+
+-- VARIABLES
+
+
+phpVariable : Parser Token
+phpVariable =
+    getChompedString
+        (succeed ()
+            |. chompIf (\c -> c == '$')
+            |. chompIf (\c -> Char.isAlpha c || c == '_')
+            |. chompWhile (\c -> Char.isAlphaNum c || c == '_')
+        )
+        |> map (\s -> Token Variable s)
+
+
+
+-- KEYWORDS
+
+
+phpKeywords : Set String
+phpKeywords =
+    Set.fromList
+        [ "abstract", "and", "as", "break", "callable", "case", "catch"
+        , "class", "clone", "const", "continue", "declare", "default"
+        , "do", "echo", "else", "elseif", "empty", "enddeclare"
+        , "endfor", "endforeach", "endif", "endswitch", "endwhile"
+        , "enum", "eval", "exit", "extends", "final", "finally", "fn"
+        , "for", "foreach", "function", "global", "goto", "if"
+        , "implements", "include", "include_once", "instanceof"
+        , "insteadof", "interface", "isset", "list", "match"
+        , "namespace", "new", "or", "print", "private", "protected"
+        , "public", "readonly", "require", "require_once", "return"
+        , "static", "switch", "throw", "trait", "try", "unset", "use"
+        , "var", "while", "xor", "yield"
+        ]
+
+
+phpBuiltins : Set String
+phpBuiltins =
+    Set.fromList
+        [ "true", "false", "null", "array", "string", "int", "float"
+        , "bool", "void", "self", "parent", "static", "isset", "unset"
+        , "empty", "die", "exit", "echo", "print", "var_dump"
+        , "print_r", "count", "strlen", "substr", "strpos"
+        , "array_map", "array_filter", "array_push", "array_pop"
+        , "array_merge", "json_encode", "json_decode", "implode"
+        , "explode"
+        ]
+
+
+phpIdentOrKeyword : Parser Token
+phpIdentOrKeyword =
+    getChompedString
+        (succeed ()
+            |. chompIf (\c -> Char.isAlpha c || c == '_')
+            |. chompWhile (\c -> Char.isAlphaNum c || c == '_')
+        )
+        |> map (\name ->
+            if Set.member name phpKeywords then
+                Token Keyword name
+            else if Set.member name phpBuiltins then
+                Token Builtin name
+            else
+                Token Variable name
+        )
+
+
+
+-- OPERATORS
+
+
+phpOperators : List String
+phpOperators =
+    [ "===", "!==", "==", "!=", "<>", "<=>", ">=", "<="
+    , "&&", "||", "??", "??=", "=>", "++", "--"
+    , "+=", "-=", "*=", "/=", "%=", ".=", "**=", "**"
+    , ">>", "<<", "->", "::"
+    , ">", "<", "+", "-", "*", "/", "%"
+    , "&", "|", "^", "~", "!", "?", "=", "."
+    ]
+
+
+phpOperator : Parser Token
+phpOperator =
+    Common.operatorOf phpOperators
+
+
+
+-- PUNCTUATION
+
+
+phpPunctuation : Parser Token
+phpPunctuation =
+    Common.punctuationOf "(){}[];,:@"

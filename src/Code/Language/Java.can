@@ -1,0 +1,155 @@
+module Code.Language.Java exposing (language, tokenize)
+
+
+{-| Tokenizer for Java source code. Handles keywords, annotations,
+generics, operators, and Java-specific string/char literals.
+
+# Language
+@docs language, tokenize
+-}
+
+
+import Basics exposing (..)
+import Char
+import Code.Language.Common as Common
+import Code.Token exposing (Token(..), TokenType(..))
+import List
+import Parser exposing (..)
+import Set exposing (Set)
+
+
+
+-- LANGUAGE
+
+
+{-| Java language definition. -}
+language : { name : String, aliases : List String, tokenize : String -> List Token }
+language =
+    { name = "Java"
+    , aliases = [ "java" ]
+    , tokenize = tokenize
+    }
+
+
+
+-- TOKENIZE
+
+
+{-| Tokenize Java source code. -}
+tokenize : String -> List Token
+tokenize input =
+    case Parser.run tokenizer input of
+        Ok tokens ->
+            tokens
+
+        Err _ ->
+            [ Token Plain input ]
+
+
+tokenizer : Parser (List Token)
+tokenizer =
+    loop [] javaStep |> map List.reverse
+
+
+javaStep : List Token -> Parser (Step (List Token) (List Token))
+javaStep acc =
+    oneOf
+        [ Common.cLineComment "//" |> map (\t -> Loop (t :: acc))
+        , Common.cBlockComment "/*" "*/" |> map (\t -> Loop (t :: acc))
+        , Common.doubleQuotedString |> map (\t -> Loop (t :: acc))
+        , Common.singleQuotedString |> map (\t -> Loop (t :: acc))
+        , javaAnnotation |> map (\t -> Loop (t :: acc))
+        , Common.numberLiteral |> map (\t -> Loop (t :: acc))
+        , javaOperator |> map (\t -> Loop (t :: acc))
+        , javaPunctuation |> map (\t -> Loop (t :: acc))
+        , Common.upperIdentifier |> map (\n -> Loop (Token TypeName n :: acc))
+        , javaIdentOrKeyword |> map (\t -> Loop (t :: acc))
+        , Common.whitespaceToken |> map (\t -> Loop (t :: acc))
+        , Common.unknownChar |> map (\t -> Loop (t :: acc))
+        , succeed (Done acc) |. end
+        ]
+
+
+
+-- ANNOTATIONS
+
+
+javaAnnotation : Parser Token
+javaAnnotation =
+    getChompedString
+        (succeed ()
+            |. chompIf (\c -> c == '@')
+            |. chompIf (\c -> Char.isAlpha c || c == '_')
+            |. chompWhile (\c -> Char.isAlphaNum c || c == '_' || c == '.')
+        )
+        |> map (\s -> Token Attribute s)
+
+
+
+-- KEYWORDS
+
+
+javaKeywords : Set String
+javaKeywords =
+    Set.fromList
+        [ "abstract", "assert", "break", "case", "catch", "class", "const"
+        , "continue", "default", "do", "else", "enum", "extends", "final"
+        , "finally", "for", "if", "implements", "import", "instanceof"
+        , "interface", "native", "new", "package", "private", "protected"
+        , "public", "return", "static", "strictfp", "super", "switch"
+        , "synchronized", "this", "throw", "throws", "transient", "try"
+        , "var", "void", "volatile", "while", "yield"
+        ]
+
+
+javaBuiltins : Set String
+javaBuiltins =
+    Set.fromList
+        [ "true", "false", "null", "System", "String", "Integer", "Boolean"
+        , "Double", "Float", "Long", "Short", "Byte", "Character", "Object"
+        , "List", "Map", "Set", "Optional", "Stream", "Collections", "Arrays"
+        ]
+
+
+javaIdentOrKeyword : Parser Token
+javaIdentOrKeyword =
+    getChompedString
+        (succeed ()
+            |. chompIf (\c -> Char.isAlpha c || c == '_')
+            |. chompWhile (\c -> Char.isAlphaNum c || c == '_')
+        )
+        |> map (\name ->
+            if Set.member name javaKeywords then
+                Token Keyword name
+            else if Set.member name javaBuiltins then
+                Token Builtin name
+            else
+                Token Variable name
+        )
+
+
+
+-- OPERATORS
+
+
+javaOperators : List String
+javaOperators =
+    [ ">>>=", ">>>", ">>=", "<<=", "==", "!=", ">=", "<=", "&&", "||"
+    , "++", "--", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^="
+    , ">>", "<<", "->", "::", ">", "<", "+", "-", "*", "/", "%"
+    , "&", "|", "^", "~", "!", "?", "=", "."
+    ]
+
+
+javaOperator : Parser Token
+javaOperator =
+    Common.operatorOf javaOperators
+
+
+
+-- PUNCTUATION
+
+
+javaPunctuation : Parser Token
+javaPunctuation =
+    Common.punctuationOf "(){}[];,"

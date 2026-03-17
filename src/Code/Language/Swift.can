@@ -1,0 +1,176 @@
+module Code.Language.Swift exposing (language, tokenize)
+
+
+{-| Tokenizer for Swift source code. Handles keywords, attributes with `@`
+prefix, doc comments with `///`, operators, and Swift-specific syntax.
+
+# Language
+@docs language, tokenize
+-}
+
+
+import Basics exposing (..)
+import Char
+import Code.Language.Common as Common
+import Code.Token exposing (Token(..), TokenType(..))
+import List
+import Parser exposing (..)
+import Set exposing (Set)
+
+
+
+-- LANGUAGE
+
+
+{-| Swift language definition. -}
+language : { name : String, aliases : List String, tokenize : String -> List Token }
+language =
+    { name = "Swift"
+    , aliases = [ "swift" ]
+    , tokenize = tokenize
+    }
+
+
+
+-- TOKENIZE
+
+
+{-| Tokenize Swift source code. -}
+tokenize : String -> List Token
+tokenize input =
+    case Parser.run tokenizer input of
+        Ok tokens ->
+            tokens
+
+        Err _ ->
+            [ Token Plain input ]
+
+
+tokenizer : Parser (List Token)
+tokenizer =
+    loop [] swiftStep |> map List.reverse
+
+
+swiftStep : List Token -> Parser (Step (List Token) (List Token))
+swiftStep acc =
+    oneOf
+        [ swiftDocComment |> map (\t -> Loop (t :: acc))
+        , Common.cLineComment "//" |> map (\t -> Loop (t :: acc))
+        , Common.cBlockComment "/*" "*/" |> map (\t -> Loop (t :: acc))
+        , Common.doubleQuotedString |> map (\t -> Loop (t :: acc))
+        , swiftAttribute |> map (\t -> Loop (t :: acc))
+        , Common.numberLiteral |> map (\t -> Loop (t :: acc))
+        , swiftOperator |> map (\t -> Loop (t :: acc))
+        , swiftPunctuation |> map (\t -> Loop (t :: acc))
+        , Common.upperIdentifier |> map (\n -> Loop (Token TypeName n :: acc))
+        , swiftIdentOrKeyword |> map (\t -> Loop (t :: acc))
+        , Common.whitespaceToken |> map (\t -> Loop (t :: acc))
+        , Common.unknownChar |> map (\t -> Loop (t :: acc))
+        , succeed (Done acc) |. end
+        ]
+
+
+
+-- COMMENTS
+
+
+swiftDocComment : Parser Token
+swiftDocComment =
+    succeed identity
+        |. symbol "///"
+        |= getChompedString (chompUntilEndOr "\n")
+        |> map (\body -> Token DocComment ("///" ++ body))
+
+
+
+-- ATTRIBUTES
+
+
+swiftAttribute : Parser Token
+swiftAttribute =
+    getChompedString
+        (succeed ()
+            |. chompIf (\c -> c == '@')
+            |. chompIf (\c -> Char.isAlpha c || c == '_')
+            |. chompWhile (\c -> Char.isAlphaNum c || c == '_')
+        )
+        |> map (\s -> Token Attribute s)
+
+
+
+-- KEYWORDS
+
+
+swiftKeywords : Set String
+swiftKeywords =
+    Set.fromList
+        [ "actor", "any", "as", "associatedtype", "async", "await"
+        , "break", "case", "catch", "class", "continue", "convenience"
+        , "default", "defer", "deinit", "didSet", "do", "dynamic"
+        , "else", "enum", "extension", "fallthrough", "fileprivate"
+        , "final", "for", "func", "get", "guard", "if", "import", "in"
+        , "indirect", "infix", "init", "inout", "internal", "is"
+        , "isolated", "lazy", "let", "mutating", "nonisolated", "open"
+        , "operator", "optional", "override", "postfix"
+        , "precedencegroup", "prefix", "private", "protocol", "public"
+        , "repeat", "required", "rethrows", "return", "self", "set"
+        , "some", "static", "struct", "subscript", "super", "switch"
+        , "throw", "throws", "try", "typealias", "unowned", "var"
+        , "weak", "where", "while", "willSet"
+        ]
+
+
+swiftBuiltins : Set String
+swiftBuiltins =
+    Set.fromList
+        [ "true", "false", "nil", "Any", "AnyObject", "Self", "Type"
+        , "Protocol", "Error", "Never", "Bool", "Int", "Int8", "Int16"
+        , "Int32", "Int64", "UInt", "UInt8", "UInt16", "UInt32"
+        , "UInt64", "Float", "Double", "String", "Character", "Array"
+        , "Dictionary", "Set", "Optional", "Result", "print"
+        , "debugPrint", "fatalError", "precondition", "assert"
+        ]
+
+
+swiftIdentOrKeyword : Parser Token
+swiftIdentOrKeyword =
+    getChompedString
+        (succeed ()
+            |. chompIf (\c -> Char.isAlpha c || c == '_')
+            |. chompWhile (\c -> Char.isAlphaNum c || c == '_')
+        )
+        |> map (\name ->
+            if Set.member name swiftKeywords then
+                Token Keyword name
+            else if Set.member name swiftBuiltins then
+                Token Builtin name
+            else
+                Token Variable name
+        )
+
+
+
+-- OPERATORS
+
+
+swiftOperators : List String
+swiftOperators =
+    [ "...", "..<", "==", "!=", ">=", "<=", "&&", "||", "??"
+    , "+=", "-=", "*=", "/=", "%=", "<<", ">>"
+    , "->", ">", "<", "+", "-", "*", "/", "%"
+    , "&", "|", "^", "~", "!", "?", "=", "."
+    ]
+
+
+swiftOperator : Parser Token
+swiftOperator =
+    Common.operatorOf swiftOperators
+
+
+
+-- PUNCTUATION
+
+
+swiftPunctuation : Parser Token
+swiftPunctuation =
+    Common.punctuationOf "(){}[];,:"

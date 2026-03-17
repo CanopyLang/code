@@ -1,0 +1,160 @@
+module Test.Language.Scala exposing (main, tests)
+
+{-| Tests for the Scala language tokenizer. -}
+
+import Basics exposing (..)
+import Code.Language.Scala as Scala
+import Code.Token exposing (Token(..), TokenType(..), concatTokens)
+import Expect
+import List
+import Test exposing (..)
+
+
+main : Test
+main =
+    tests
+
+
+tests : Test
+tests =
+    describe "Code.Language.Scala"
+        [ keywordTests
+        , stringTests
+        , commentTests
+        , operatorTests
+        , roundtripTests
+        ]
+
+
+
+-- HELPERS
+
+
+hasToken : TokenType -> String -> List Token -> Bool
+hasToken ttype text tokens =
+    List.any (\(Token t s) -> t == ttype && s == text) tokens
+
+
+
+-- KEYWORD TESTS
+
+
+keywordTests : Test
+keywordTests =
+    describe "keywords"
+        [ test "def is a keyword" <|
+            \() ->
+                Scala.tokenize "def"
+                    |> hasToken Keyword "def"
+                    |> Expect.equal True
+        , test "val is a keyword" <|
+            \() ->
+                Scala.tokenize "val"
+                    |> hasToken Keyword "val"
+                    |> Expect.equal True
+        , test "var is a keyword" <|
+            \() ->
+                Scala.tokenize "var"
+                    |> hasToken Keyword "var"
+                    |> Expect.equal True
+        , test "class is a keyword" <|
+            \() ->
+                Scala.tokenize "class"
+                    |> hasToken Keyword "class"
+                    |> Expect.equal True
+        , test "object is a keyword" <|
+            \() ->
+                Scala.tokenize "object"
+                    |> hasToken Keyword "object"
+                    |> Expect.equal True
+        , test "println is a builtin" <|
+            \() ->
+                Scala.tokenize "println"
+                    |> hasToken Builtin "println"
+                    |> Expect.equal True
+        ]
+
+
+
+-- STRING TESTS
+
+
+stringTests : Test
+stringTests =
+    describe "strings"
+        [ test "double quoted string" <|
+            \() ->
+                Scala.tokenize "\"hello\""
+                    |> hasToken StringLiteral "\"hello\""
+                    |> Expect.equal True
+        , test "single quoted char literal" <|
+            \() ->
+                Scala.tokenize "'a'"
+                    |> hasToken StringLiteral "'a'"
+                    |> Expect.equal True
+        ]
+
+
+
+-- COMMENT TESTS
+
+
+commentTests : Test
+commentTests =
+    describe "comments"
+        [ test "line comment" <|
+            \() ->
+                Scala.tokenize "// comment"
+                    |> hasToken Comment "// comment"
+                    |> Expect.equal True
+        , test "block comment" <|
+            \() ->
+                Scala.tokenize "/* block */"
+                    |> hasToken Comment "/* block */"
+                    |> Expect.equal True
+        ]
+
+
+
+-- OPERATOR TESTS
+
+
+operatorTests : Test
+operatorTests =
+    describe "operators"
+        [ test "=> is an operator" <|
+            \() ->
+                Scala.tokenize "=>"
+                    |> hasToken Operator "=>"
+                    |> Expect.equal True
+        , test ":: is an operator" <|
+            \() ->
+                Scala.tokenize "::"
+                    |> hasToken Operator "::"
+                    |> Expect.equal True
+        ]
+
+
+
+-- ROUNDTRIP TESTS
+
+
+roundtripTests : Test
+roundtripTests =
+    describe "roundtrip"
+        [ test "val declaration roundtrips" <|
+            \() ->
+                let source = "val x = 42"
+                in concatTokens (Scala.tokenize source)
+                    |> Expect.equal source
+        , test "def declaration roundtrips" <|
+            \() ->
+                let source = "def foo(): Int = 1"
+                in concatTokens (Scala.tokenize source)
+                    |> Expect.equal source
+        , test "object definition roundtrips" <|
+            \() ->
+                let source = "object Main extends App {}"
+                in concatTokens (Scala.tokenize source)
+                    |> Expect.equal source
+        ]

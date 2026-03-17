@@ -1,0 +1,181 @@
+module Test.Language.Regex exposing (main, tests)
+
+{-| Tests for the Regex language tokenizer. -}
+
+import Basics exposing (..)
+import Code.Language.Regex as Regex
+import Code.Token exposing (Token(..), TokenType(..), concatTokens)
+import Expect
+import List
+import Test exposing (..)
+
+
+main : Test
+main =
+    tests
+
+
+tests : Test
+tests =
+    describe "Code.Language.Regex"
+        [ escapeSequenceTests
+        , characterClassTests
+        , groupTests
+        , anchorTests
+        , operatorTests
+        , roundtripTests
+        ]
+
+
+
+-- HELPERS
+
+
+hasToken : TokenType -> String -> List Token -> Bool
+hasToken ttype text tokens =
+    List.any (\(Token t s) -> t == ttype && s == text) tokens
+
+
+
+-- ESCAPE SEQUENCE TESTS
+
+
+escapeSequenceTests : Test
+escapeSequenceTests =
+    describe "escape sequences"
+        [ test "\\d is a Keyword" <|
+            \() ->
+                Regex.tokenize "\\d"
+                    |> hasToken Keyword "\\d"
+                    |> Expect.equal True
+        , test "\\w is a Keyword" <|
+            \() ->
+                Regex.tokenize "\\w"
+                    |> hasToken Keyword "\\w"
+                    |> Expect.equal True
+        , test "\\s is a Keyword" <|
+            \() ->
+                Regex.tokenize "\\s"
+                    |> hasToken Keyword "\\s"
+                    |> Expect.equal True
+        , test "\\b is a Keyword" <|
+            \() ->
+                Regex.tokenize "\\b"
+                    |> hasToken Keyword "\\b"
+                    |> Expect.equal True
+        , test "\\D is a Keyword" <|
+            \() ->
+                Regex.tokenize "\\D"
+                    |> hasToken Keyword "\\D"
+                    |> Expect.equal True
+        ]
+
+
+
+-- CHARACTER CLASS TESTS
+
+
+characterClassTests : Test
+characterClassTests =
+    describe "character classes"
+        [ test "[a-z] is a TypeName" <|
+            \() ->
+                Regex.tokenize "[a-z]"
+                    |> hasToken TypeName "[a-z]"
+                    |> Expect.equal True
+        , test "[0-9] is a TypeName" <|
+            \() ->
+                Regex.tokenize "[0-9]"
+                    |> hasToken TypeName "[0-9]"
+                    |> Expect.equal True
+        ]
+
+
+
+-- GROUP TESTS
+
+
+groupTests : Test
+groupTests =
+    describe "groups"
+        [ test "(?:" <|
+            \() ->
+                Regex.tokenize "(?:"
+                    |> hasToken Attribute "(?:"
+                    |> Expect.equal True
+        , test "(?=" <|
+            \() ->
+                Regex.tokenize "(?="
+                    |> hasToken Attribute "(?="
+                    |> Expect.equal True
+        ]
+
+
+
+-- ANCHOR TESTS
+
+
+anchorTests : Test
+anchorTests =
+    describe "anchors"
+        [ test "^ is a MetaKeyword" <|
+            \() ->
+                Regex.tokenize "^"
+                    |> hasToken MetaKeyword "^"
+                    |> Expect.equal True
+        , test "$ is a MetaKeyword" <|
+            \() ->
+                Regex.tokenize "$"
+                    |> hasToken MetaKeyword "$"
+                    |> Expect.equal True
+        ]
+
+
+
+-- OPERATOR TESTS
+
+
+operatorTests : Test
+operatorTests =
+    describe "operators"
+        [ test "* is an Operator" <|
+            \() ->
+                Regex.tokenize "*"
+                    |> hasToken Operator "*"
+                    |> Expect.equal True
+        , test "+ is an Operator" <|
+            \() ->
+                Regex.tokenize "+"
+                    |> hasToken Operator "+"
+                    |> Expect.equal True
+        , test "? is an Operator" <|
+            \() ->
+                Regex.tokenize "?"
+                    |> hasToken Operator "?"
+                    |> Expect.equal True
+        ]
+
+
+
+-- ROUNDTRIP TESTS
+
+
+roundtripTests : Test
+roundtripTests =
+    describe "roundtrip"
+        [ test "digit pattern roundtrips" <|
+            \() ->
+                let source = "\\d+"
+                in concatTokens (Regex.tokenize source)
+                    |> Expect.equal source
+        , test "identifier pattern roundtrips" <|
+            \() ->
+                let source = "[a-zA-Z_]\\w*"
+                in concatTokens (Regex.tokenize source)
+                    |> Expect.equal source
+        , test "anchored pattern roundtrips" <|
+            \() ->
+                let source = "^hello$"
+                in concatTokens (Regex.tokenize source)
+                    |> Expect.equal source
+        ]

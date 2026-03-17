@@ -1,0 +1,193 @@
+module Test.Language.JavaScript exposing (main, tests)
+
+
+{-| Tests for the JavaScript language tokenizer. -}
+
+
+import Basics exposing (..)
+import Code.Language.JavaScript as JavaScript
+import Code.Token exposing (Token(..), TokenType(..), concatTokens)
+import Expect
+import List
+import Test exposing (..)
+
+
+
+main : Test
+main =
+    tests
+
+
+tests : Test
+tests =
+    describe "Code.Language.JavaScript"
+        [ keywordTests
+        , stringTests
+        , commentTests
+        , operatorTests
+        , roundtripTests
+        ]
+
+
+
+-- HELPERS
+
+
+hasToken : TokenType -> String -> List Token -> Bool
+hasToken ttype text tokens =
+    List.any (\(Token t s) -> t == ttype && s == text) tokens
+
+
+
+-- KEYWORD TESTS
+
+
+keywordTests : Test
+keywordTests =
+    describe "keywords"
+        [ test "const is a keyword" <|
+            \() ->
+                JavaScript.tokenize "const"
+                    |> hasToken Keyword "const"
+                    |> Expect.equal True
+        , test "function is a keyword" <|
+            \() ->
+                JavaScript.tokenize "function"
+                    |> hasToken Keyword "function"
+                    |> Expect.equal True
+        , test "async is a keyword" <|
+            \() ->
+                JavaScript.tokenize "async"
+                    |> hasToken Keyword "async"
+                    |> Expect.equal True
+        , test "await is a keyword" <|
+            \() ->
+                JavaScript.tokenize "await"
+                    |> hasToken Keyword "await"
+                    |> Expect.equal True
+        , test "class is a keyword" <|
+            \() ->
+                JavaScript.tokenize "class"
+                    |> hasToken Keyword "class"
+                    |> Expect.equal True
+        , test "console is a builtin" <|
+            \() ->
+                JavaScript.tokenize "console"
+                    |> hasToken Builtin "console"
+                    |> Expect.equal True
+        , test "undefined is a builtin" <|
+            \() ->
+                JavaScript.tokenize "undefined"
+                    |> hasToken Builtin "undefined"
+                    |> Expect.equal True
+        , test "Array is a TypeName" <|
+            \() ->
+                JavaScript.tokenize "Array"
+                    |> hasToken TypeName "Array"
+                    |> Expect.equal True
+        ]
+
+
+
+-- STRING TESTS
+
+
+stringTests : Test
+stringTests =
+    describe "strings"
+        [ test "double quoted string" <|
+            \() ->
+                JavaScript.tokenize "\"hello\""
+                    |> hasToken StringLiteral "\"hello\""
+                    |> Expect.equal True
+        , test "single quoted string" <|
+            \() ->
+                JavaScript.tokenize "'hello'"
+                    |> hasToken StringLiteral "'hello'"
+                    |> Expect.equal True
+        , test "template literal" <|
+            \() ->
+                JavaScript.tokenize "`hello`"
+                    |> hasToken StringLiteral "`hello`"
+                    |> Expect.equal True
+        ]
+
+
+
+-- COMMENT TESTS
+
+
+commentTests : Test
+commentTests =
+    describe "comments"
+        [ test "line comment" <|
+            \() ->
+                JavaScript.tokenize "// comment"
+                    |> hasToken Comment "// comment"
+                    |> Expect.equal True
+        , test "block comment" <|
+            \() ->
+                JavaScript.tokenize "/* block */"
+                    |> hasToken Comment "/* block */"
+                    |> Expect.equal True
+        ]
+
+
+
+-- OPERATOR TESTS
+
+
+operatorTests : Test
+operatorTests =
+    describe "operators"
+        [ test "=== is an operator" <|
+            \() ->
+                JavaScript.tokenize "==="
+                    |> hasToken Operator "==="
+                    |> Expect.equal True
+        , test "=> is an operator" <|
+            \() ->
+                JavaScript.tokenize "=>"
+                    |> hasToken Operator "=>"
+                    |> Expect.equal True
+        , test "... is an operator" <|
+            \() ->
+                JavaScript.tokenize "..."
+                    |> hasToken Operator "..."
+                    |> Expect.equal True
+        ]
+
+
+
+-- ROUNDTRIP TESTS
+
+
+roundtripTests : Test
+roundtripTests =
+    describe "roundtrip"
+        [ test "const declaration roundtrips" <|
+            \() ->
+                let source = "const x = 42;"
+                in concatTokens (JavaScript.tokenize source)
+                    |> Expect.equal source
+        , test "arrow function roundtrips" <|
+            \() ->
+                let source = "const add = (a, b) => a + b;"
+                in concatTokens (JavaScript.tokenize source)
+                    |> Expect.equal source
+        , test "async function roundtrips" <|
+            \() ->
+                let source = "async function fetch() { return await data; }"
+                in concatTokens (JavaScript.tokenize source)
+                    |> Expect.equal source
+        , test "class definition roundtrips" <|
+            \() ->
+                let source = "class Foo extends Bar { constructor() {} }"
+                in concatTokens (JavaScript.tokenize source)
+                    |> Expect.equal source
+        , test "template literal roundtrips" <|
+            \() ->
+                let source = "const msg = `hello ${name}`;"
+                in concatTokens (JavaScript.tokenize source)
+                    |> Expect.equal source
+        ]

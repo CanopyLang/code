@@ -1,0 +1,165 @@
+module Test.Language.C exposing (main, tests)
+
+{-| Tests for the C language tokenizer. -}
+
+import Basics exposing (..)
+import Code.Language.C as C
+import Code.Token exposing (Token(..), TokenType(..), concatTokens)
+import Expect
+import List
+import Test exposing (..)
+
+
+main : Test
+main =
+    tests
+
+
+tests : Test
+tests =
+    describe "Code.Language.C"
+        [ keywordTests
+        , stringTests
+        , commentTests
+        , operatorTests
+        , roundtripTests
+        ]
+
+
+
+-- HELPERS
+
+
+hasToken : TokenType -> String -> List Token -> Bool
+hasToken ttype text tokens =
+    List.any (\(Token t s) -> t == ttype && s == text) tokens
+
+
+
+-- KEYWORD TESTS
+
+
+keywordTests : Test
+keywordTests =
+    describe "keywords"
+        [ test "int is a keyword" <|
+            \() ->
+                C.tokenize "int"
+                    |> hasToken Keyword "int"
+                    |> Expect.equal True
+        , test "if is a keyword" <|
+            \() ->
+                C.tokenize "if"
+                    |> hasToken Keyword "if"
+                    |> Expect.equal True
+        , test "return is a keyword" <|
+            \() ->
+                C.tokenize "return"
+                    |> hasToken Keyword "return"
+                    |> Expect.equal True
+        , test "struct is a keyword" <|
+            \() ->
+                C.tokenize "struct"
+                    |> hasToken Keyword "struct"
+                    |> Expect.equal True
+        , test "while is a keyword" <|
+            \() ->
+                C.tokenize "while"
+                    |> hasToken Keyword "while"
+                    |> Expect.equal True
+        , test "printf is a builtin" <|
+            \() ->
+                C.tokenize "printf"
+                    |> hasToken Builtin "printf"
+                    |> Expect.equal True
+        , test "#include is a MetaKeyword" <|
+            \() ->
+                C.tokenize "#include"
+                    |> hasToken MetaKeyword "#include"
+                    |> Expect.equal True
+        ]
+
+
+
+-- STRING TESTS
+
+
+stringTests : Test
+stringTests =
+    describe "strings"
+        [ test "double quoted string" <|
+            \() ->
+                C.tokenize "\"hello\""
+                    |> hasToken StringLiteral "\"hello\""
+                    |> Expect.equal True
+        , test "single quoted char literal" <|
+            \() ->
+                C.tokenize "'c'"
+                    |> hasToken StringLiteral "'c'"
+                    |> Expect.equal True
+        ]
+
+
+
+-- COMMENT TESTS
+
+
+commentTests : Test
+commentTests =
+    describe "comments"
+        [ test "line comment" <|
+            \() ->
+                C.tokenize "// comment"
+                    |> hasToken Comment "// comment"
+                    |> Expect.equal True
+        , test "block comment" <|
+            \() ->
+                C.tokenize "/* block */"
+                    |> hasToken Comment "/* block */"
+                    |> Expect.equal True
+        ]
+
+
+
+-- OPERATOR TESTS
+
+
+operatorTests : Test
+operatorTests =
+    describe "operators"
+        [ test "== is an operator" <|
+            \() ->
+                C.tokenize "=="
+                    |> hasToken Operator "=="
+                    |> Expect.equal True
+        , test "-> is an operator" <|
+            \() ->
+                C.tokenize "->"
+                    |> hasToken Operator "->"
+                    |> Expect.equal True
+        ]
+
+
+
+-- ROUNDTRIP TESTS
+
+
+roundtripTests : Test
+roundtripTests =
+    describe "roundtrip"
+        [ test "main function roundtrips" <|
+            \() ->
+                let source = "int main() { return 0; }"
+                in concatTokens (C.tokenize source)
+                    |> Expect.equal source
+        , test "include directive roundtrips" <|
+            \() ->
+                let source = "#include <stdio.h>"
+                in concatTokens (C.tokenize source)
+                    |> Expect.equal source
+        , test "struct definition roundtrips" <|
+            \() ->
+                let source = "struct Point { int x; int y; };"
+                in concatTokens (C.tokenize source)
+                    |> Expect.equal source
+        ]

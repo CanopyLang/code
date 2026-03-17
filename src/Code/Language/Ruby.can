@@ -1,0 +1,192 @@
+module Code.Language.Ruby exposing (language, tokenize)
+
+
+{-| Tokenizer for Ruby source code. Handles keywords, symbols, instance
+variables, global variables, operators, and Ruby-specific identifiers
+that may end with `?` or `!`.
+
+# Language
+@docs language, tokenize
+-}
+
+
+import Basics exposing (..)
+import Char
+import Code.Language.Common as Common
+import Code.Token exposing (Token(..), TokenType(..))
+import List
+import Parser exposing (..)
+import Set exposing (Set)
+
+
+
+-- LANGUAGE
+
+
+{-| Ruby language definition. -}
+language : { name : String, aliases : List String, tokenize : String -> List Token }
+language =
+    { name = "Ruby"
+    , aliases = [ "ruby", "rb" ]
+    , tokenize = tokenize
+    }
+
+
+
+-- TOKENIZE
+
+
+{-| Tokenize Ruby source code. -}
+tokenize : String -> List Token
+tokenize input =
+    case Parser.run tokenizer input of
+        Ok tokens ->
+            tokens
+
+        Err _ ->
+            [ Token Plain input ]
+
+
+tokenizer : Parser (List Token)
+tokenizer =
+    loop [] rubyStep |> map List.reverse
+
+
+rubyStep : List Token -> Parser (Step (List Token) (List Token))
+rubyStep acc =
+    oneOf
+        [ Common.cLineComment "#" |> map (\t -> Loop (t :: acc))
+        , Common.doubleQuotedString |> map (\t -> Loop (t :: acc))
+        , Common.singleQuotedString |> map (\t -> Loop (t :: acc))
+        , rubySymbol |> map (\t -> Loop (t :: acc))
+        , rubyGlobalVar |> map (\t -> Loop (t :: acc))
+        , rubyInstanceVar |> map (\t -> Loop (t :: acc))
+        , Common.numberLiteral |> map (\t -> Loop (t :: acc))
+        , rubyOperator |> map (\t -> Loop (t :: acc))
+        , rubyPunctuation |> map (\t -> Loop (t :: acc))
+        , Common.upperIdentifier |> map (\n -> Loop (Token TypeName n :: acc))
+        , rubyIdentOrKeyword |> map (\t -> Loop (t :: acc))
+        , Common.whitespaceToken |> map (\t -> Loop (t :: acc))
+        , Common.unknownChar |> map (\t -> Loop (t :: acc))
+        , succeed (Done acc) |. end
+        ]
+
+
+
+-- SYMBOLS
+
+
+rubySymbol : Parser Token
+rubySymbol =
+    getChompedString
+        (succeed ()
+            |. chompIf (\c -> c == ':')
+            |. chompIf (\c -> Char.isAlpha c || c == '_')
+            |. chompWhile (\c -> Char.isAlphaNum c || c == '_')
+        )
+        |> map (\s -> Token Attribute s)
+
+
+
+-- VARIABLES
+
+
+rubyInstanceVar : Parser Token
+rubyInstanceVar =
+    getChompedString
+        (succeed ()
+            |. chompIf (\c -> c == '@')
+            |. chompWhile (\c -> c == '@')
+            |. chompIf (\c -> Char.isAlpha c || c == '_')
+            |. chompWhile (\c -> Char.isAlphaNum c || c == '_')
+        )
+        |> map (\s -> Token Variable s)
+
+
+rubyGlobalVar : Parser Token
+rubyGlobalVar =
+    getChompedString
+        (succeed ()
+            |. chompIf (\c -> c == '$')
+            |. chompIf (\c -> Char.isAlpha c || c == '_' || c == '!' || c == '?' || c == '0')
+            |. chompWhile (\c -> Char.isAlphaNum c || c == '_')
+        )
+        |> map (\s -> Token Variable s)
+
+
+
+-- KEYWORDS
+
+
+rubyKeywords : Set String
+rubyKeywords =
+    Set.fromList
+        [ "alias", "and", "begin", "break", "case", "class", "def"
+        , "defined?", "do", "else", "elsif", "end", "ensure", "for"
+        , "if", "in", "module", "next", "nil", "not", "or", "redo"
+        , "rescue", "retry", "return", "self", "super", "then"
+        , "unless", "until", "when", "while", "yield", "require"
+        , "require_relative", "include", "extend", "attr_reader"
+        , "attr_writer", "attr_accessor", "raise", "lambda", "proc"
+        ]
+
+
+rubyBuiltins : Set String
+rubyBuiltins =
+    Set.fromList
+        [ "true", "false", "nil", "puts", "print", "p", "gets"
+        , "chomp", "to_s", "to_i", "to_f", "each", "map", "select"
+        , "reject", "reduce", "inject", "collect", "detect"
+        , "include?", "empty?", "length", "size", "push", "pop"
+        , "shift", "unshift", "freeze", "frozen?"
+        ]
+
+
+rubyIdentOrKeyword : Parser Token
+rubyIdentOrKeyword =
+    getChompedString
+        (succeed ()
+            |. chompIf (\c -> Char.isAlpha c || c == '_')
+            |. chompWhile (\c -> Char.isAlphaNum c || c == '_')
+            |. oneOf
+                [ chompIf (\c -> c == '?' || c == '!')
+                , succeed ()
+                ]
+        )
+        |> map (\name ->
+            if Set.member name rubyKeywords then
+                Token Keyword name
+            else if Set.member name rubyBuiltins then
+                Token Builtin name
+            else
+                Token Variable name
+        )
+
+
+
+-- OPERATORS
+
+
+rubyOperators : List String
+rubyOperators =
+    [ "<=>", "===", "==", "!=", "=~", "!~", ">=", "<="
+    , "&&", "||", "**", "..", "...", "<<", ">>"
+    , "+=", "-=", "*=", "/=", "%=", "**=", "&&=", "||="
+    , "<<=", ">>="
+    , ">", "<", "+", "-", "*", "/", "%"
+    , "&", "|", "^", "~", "!", "=", "."
+    ]
+
+
+rubyOperator : Parser Token
+rubyOperator =
+    Common.operatorOf rubyOperators
+
+
+
+-- PUNCTUATION
+
+
+rubyPunctuation : Parser Token
+rubyPunctuation =
+    Common.punctuationOf "(){}[];,:"

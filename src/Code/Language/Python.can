@@ -1,0 +1,178 @@
+module Code.Language.Python exposing (language, tokenize)
+
+
+{-| Tokenizer for Python source code. Handles keywords, decorators,
+triple-quoted strings, f-strings, and Python-specific operators.
+
+# Language
+@docs language, tokenize
+-}
+
+
+import Basics exposing (..)
+import Char
+import Code.Language.Common as Common
+import Code.Token exposing (Token(..), TokenType(..))
+import List
+import Parser exposing (..)
+import Set exposing (Set)
+
+
+
+-- LANGUAGE
+
+
+{-| Python language definition. -}
+language : { name : String, aliases : List String, tokenize : String -> List Token }
+language =
+    { name = "Python"
+    , aliases = [ "python", "py" ]
+    , tokenize = tokenize
+    }
+
+
+
+-- TOKENIZE
+
+
+{-| Tokenize Python source code. -}
+tokenize : String -> List Token
+tokenize input =
+    case Parser.run tokenizer input of
+        Ok tokens ->
+            tokens
+
+        Err _ ->
+            [ Token Plain input ]
+
+
+tokenizer : Parser (List Token)
+tokenizer =
+    loop [] pyStep |> map List.reverse
+
+
+pyStep : List Token -> Parser (Step (List Token) (List Token))
+pyStep acc =
+    oneOf
+        [ Common.cLineComment "#" |> map (\t -> Loop (t :: acc))
+        , tripleDoubleString |> map (\t -> Loop (t :: acc))
+        , tripleSingleString |> map (\t -> Loop (t :: acc))
+        , Common.doubleQuotedString |> map (\t -> Loop (t :: acc))
+        , Common.singleQuotedString |> map (\t -> Loop (t :: acc))
+        , decorator |> map (\t -> Loop (t :: acc))
+        , Common.numberLiteral |> map (\t -> Loop (t :: acc))
+        , pyOperator |> map (\t -> Loop (t :: acc))
+        , pyPunctuation |> map (\t -> Loop (t :: acc))
+        , Common.upperIdentifier |> map (\n -> Loop (Token TypeName n :: acc))
+        , pyIdentOrKeyword |> map (\t -> Loop (t :: acc))
+        , Common.whitespaceToken |> map (\t -> Loop (t :: acc))
+        , Common.unknownChar |> map (\t -> Loop (t :: acc))
+        , succeed (Done acc) |. end
+        ]
+
+
+
+-- STRINGS
+
+
+tripleDoubleString : Parser Token
+tripleDoubleString =
+    succeed identity
+        |. symbol "\"\"\""
+        |= getChompedString (chompUntil "\"\"\"")
+        |. symbol "\"\"\""
+        |> map (\body -> Token StringLiteral ("\"\"\"" ++ body ++ "\"\"\""))
+
+
+tripleSingleString : Parser Token
+tripleSingleString =
+    succeed identity
+        |. symbol "'''"
+        |= getChompedString (chompUntil "'''")
+        |. symbol "'''"
+        |> map (\body -> Token StringLiteral ("'''" ++ body ++ "'''"))
+
+
+
+-- DECORATORS
+
+
+decorator : Parser Token
+decorator =
+    getChompedString
+        (succeed ()
+            |. chompIf (\c -> c == '@')
+            |. chompWhile (\c -> Char.isAlphaNum c || c == '_' || c == '.')
+        )
+        |> map (\d -> Token Attribute d)
+
+
+
+-- KEYWORDS
+
+
+pyKeywords : Set String
+pyKeywords =
+    Set.fromList
+        [ "and", "as", "assert", "async", "await", "break", "class"
+        , "continue", "def", "del", "elif", "else", "except", "finally"
+        , "for", "from", "global", "if", "import", "in", "is", "lambda"
+        , "nonlocal", "not", "or", "pass", "raise", "return", "try"
+        , "while", "with", "yield", "match", "case"
+        ]
+
+
+pyBuiltins : Set String
+pyBuiltins =
+    Set.fromList
+        [ "True", "False", "None", "print", "len", "range", "list"
+        , "dict", "set", "tuple", "int", "float", "str", "bool"
+        , "type", "isinstance", "super", "self", "cls"
+        , "map", "filter", "zip", "enumerate", "sorted", "reversed"
+        , "input", "open", "abs", "max", "min", "sum", "any", "all"
+        ]
+
+
+pyIdentOrKeyword : Parser Token
+pyIdentOrKeyword =
+    getChompedString
+        (succeed ()
+            |. chompIf (\c -> Char.isAlpha c || c == '_')
+            |. chompWhile (\c -> Char.isAlphaNum c || c == '_')
+        )
+        |> map (\name ->
+            if Set.member name pyKeywords then
+                Token Keyword name
+            else if Set.member name pyBuiltins then
+                Token Builtin name
+            else
+                Token Variable name
+        )
+
+
+
+-- OPERATORS
+
+
+pyOperators : List String
+pyOperators =
+    [ "**=", "//=", ">>=", "<<=", "**", "//", ":="
+    , "==", "!=", ">=", "<=", "+=", "-=", "*=", "/="
+    , "%=", "&=", "|=", "^=", ">>", "<<"
+    , ">", "<", "+", "-", "*", "/", "%"
+    , "&", "|", "^", "~", "=", ".", ":"
+    ]
+
+
+pyOperator : Parser Token
+pyOperator =
+    Common.operatorOf pyOperators
+
+
+
+-- PUNCTUATION
+
+
+pyPunctuation : Parser Token
+pyPunctuation =
+    Common.punctuationOf "(){}[];,"

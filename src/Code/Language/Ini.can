@@ -1,0 +1,104 @@
+module Code.Language.Ini exposing (language, tokenize)
+
+
+{-| Tokenizer for INI configuration files. Handles section headers,
+key-value pairs, comments (semicolon and hash), and string values.
+
+# Language
+@docs language, tokenize
+-}
+
+
+import Basics exposing (..)
+import Char
+import Code.Language.Common as Common
+import Code.Token exposing (Token(..), TokenType(..))
+import List
+import Parser exposing (..)
+import String
+
+
+
+-- LANGUAGE
+
+
+{-| INI language definition. -}
+language : { name : String, aliases : List String, tokenize : String -> List Token }
+language =
+    { name = "INI"
+    , aliases = [ "ini", "cfg", "editorconfig", "gitconfig" ]
+    , tokenize = tokenize
+    }
+
+
+
+-- TOKENIZE
+
+
+{-| Tokenize INI source code. -}
+tokenize : String -> List Token
+tokenize input =
+    case Parser.run tokenizer input of
+        Ok tokens ->
+            tokens
+
+        Err _ ->
+            [ Token Plain input ]
+
+
+tokenizer : Parser (List Token)
+tokenizer =
+    loop [] iniStep |> map List.reverse
+
+
+iniStep : List Token -> Parser (Step (List Token) (List Token))
+iniStep acc =
+    oneOf
+        [ Common.cLineComment ";" |> map (\t -> Loop (t :: acc))
+        , Common.cLineComment "#" |> map (\t -> Loop (t :: acc))
+        , iniSection |> map (\t -> Loop (t :: acc))
+        , iniKey |> map (\ts -> Loop (List.reverse ts ++ acc))
+        , Common.doubleQuotedString |> map (\t -> Loop (t :: acc))
+        , Common.singleQuotedString |> map (\t -> Loop (t :: acc))
+        , Common.numberLiteral |> map (\t -> Loop (t :: acc))
+        , Common.whitespaceToken |> map (\t -> Loop (t :: acc))
+        , Common.unknownChar |> map (\t -> Loop (t :: acc))
+        , succeed (Done acc) |. end
+        ]
+
+
+
+-- SECTIONS
+
+
+iniSection : Parser Token
+iniSection =
+    getChompedString
+        (succeed ()
+            |. symbol "["
+            |. chompUntil "]"
+            |. symbol "]"
+        )
+        |> map (\s -> Token MetaKeyword s)
+
+
+
+-- KEYS
+
+
+iniKey : Parser (List Token)
+iniKey =
+    backtrackable
+        (succeed (\key ws ->
+            [ Token Property key ]
+                ++ (if String.isEmpty ws then [] else [ Token Whitespace ws ])
+                ++ [ Token Operator "=" ]
+        )
+            |= getChompedString
+                (succeed ()
+                    |. chompIf (\c -> Char.isAlpha c || c == '_' || c == '-' || c == '.')
+                    |. chompWhile (\c -> Char.isAlphaNum c || c == '_' || c == '-' || c == '.')
+                )
+            |= getChompedString (chompWhile (\c -> c == ' ' || c == '\t'))
+            |. symbol "="
+        )

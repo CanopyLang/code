@@ -1,0 +1,156 @@
+module Code.Language.R exposing (language, tokenize)
+
+
+{-| Tokenizer for R source code. Handles keywords, builtins, special
+%op% operators, dot-separated identifiers, and R-specific assignment
+operators like <- and ->.
+
+# Language
+@docs language, tokenize
+-}
+
+
+import Basics exposing (..)
+import Char
+import Code.Language.Common as Common
+import Code.Token exposing (Token(..), TokenType(..))
+import List
+import Parser exposing (..)
+import Set exposing (Set)
+
+
+
+-- LANGUAGE
+
+
+{-| R language definition. -}
+language : { name : String, aliases : List String, tokenize : String -> List Token }
+language =
+    { name = "R"
+    , aliases = [ "r", "rlang" ]
+    , tokenize = tokenize
+    }
+
+
+
+-- TOKENIZE
+
+
+{-| Tokenize R source code. -}
+tokenize : String -> List Token
+tokenize input =
+    case Parser.run tokenizer input of
+        Ok tokens ->
+            tokens
+
+        Err _ ->
+            [ Token Plain input ]
+
+
+tokenizer : Parser (List Token)
+tokenizer =
+    loop [] rStep |> map List.reverse
+
+
+rStep : List Token -> Parser (Step (List Token) (List Token))
+rStep acc =
+    oneOf
+        [ Common.cLineComment "#" |> map (\t -> Loop (t :: acc))
+        , Common.doubleQuotedString |> map (\t -> Loop (t :: acc))
+        , Common.singleQuotedString |> map (\t -> Loop (t :: acc))
+        , Common.numberLiteral |> map (\t -> Loop (t :: acc))
+        , rSpecialOp |> map (\t -> Loop (t :: acc))
+        , rOperator |> map (\t -> Loop (t :: acc))
+        , rPunctuation |> map (\t -> Loop (t :: acc))
+        , Common.upperIdentifier |> map (\n -> Loop (Token TypeName n :: acc))
+        , rIdentOrKeyword |> map (\t -> Loop (t :: acc))
+        , Common.whitespaceToken |> map (\t -> Loop (t :: acc))
+        , Common.unknownChar |> map (\t -> Loop (t :: acc))
+        , succeed (Done acc) |. end
+        ]
+
+
+
+-- KEYWORDS
+
+
+rKeywords : Set String
+rKeywords =
+    Set.fromList
+        [ "if", "else", "repeat", "while", "function", "for", "in"
+        , "next", "break", "return", "switch", "tryCatch", "stop"
+        , "warning", "message", "library", "require", "source"
+        , "TRUE", "FALSE", "NULL", "NA", "NA_integer_", "NA_real_"
+        , "NA_complex_", "NA_character_", "Inf", "NaN"
+        ]
+
+
+rBuiltins : Set String
+rBuiltins =
+    Set.fromList
+        [ "print", "cat", "paste", "paste0", "sprintf", "nchar", "substr"
+        , "gsub", "sub", "grep", "grepl", "length", "seq", "seq_along"
+        , "seq_len", "rep", "c", "list", "vector", "matrix", "data.frame"
+        , "array", "factor", "is.na", "is.null", "is.numeric"
+        , "is.character", "is.logical", "as.numeric", "as.character"
+        , "as.logical", "which", "any", "all", "sum", "prod", "mean"
+        , "median", "sd", "var", "min", "max", "range", "sort", "order"
+        , "rev", "unique", "table", "merge", "apply", "sapply", "lapply"
+        , "vapply", "tapply", "mapply", "Reduce", "Filter", "Map"
+        , "do.call"
+        ]
+
+
+rIdentOrKeyword : Parser Token
+rIdentOrKeyword =
+    getChompedString
+        (succeed ()
+            |. chompIf (\c -> Char.isAlpha c || c == '_' || c == '.')
+            |. chompWhile (\c -> Char.isAlphaNum c || c == '_' || c == '.')
+        )
+        |> map (\name ->
+            if Set.member name rKeywords then
+                Token Keyword name
+            else if Set.member name rBuiltins then
+                Token Builtin name
+            else
+                Token Variable name
+        )
+
+
+
+-- OPERATORS
+
+
+rSpecialOp : Parser Token
+rSpecialOp =
+    getChompedString
+        (succeed ()
+            |. chompIf (\c -> c == '%')
+            |. chompWhile (\c -> c /= '%')
+            |. chompIf (\c -> c == '%')
+        )
+        |> map (\s -> Token Operator s)
+
+
+rOperators : List String
+rOperators =
+    [ "<<-", "->>", "<-", "->", ":::", "::"
+    , "==", "!=", ">=", "<=", "&&", "||"
+    , ">", "<", "+", "-", "*", "/", "^", "~"
+    , "!", "&", "|", "=", ".", "$", "@", ":"
+    ]
+
+
+rOperator : Parser Token
+rOperator =
+    Common.operatorOf rOperators
+
+
+
+-- PUNCTUATION
+
+
+rPunctuation : Parser Token
+rPunctuation =
+    Common.punctuationOf "(){}[];,"

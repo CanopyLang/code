@@ -1,0 +1,158 @@
+module Code.Language.Bash exposing (language, tokenize)
+
+
+{-| Tokenizer for Bash/shell scripts. Handles keywords, variables,
+string interpolation, heredocs, comments, and common builtins.
+
+# Language
+@docs language, tokenize
+-}
+
+
+import Basics exposing (..)
+import Char
+import Code.Language.Common as Common
+import Code.Token exposing (Token(..), TokenType(..))
+import List
+import Parser exposing (..)
+import Set exposing (Set)
+
+
+
+-- LANGUAGE
+
+
+{-| Bash/shell language definition. -}
+language : { name : String, aliases : List String, tokenize : String -> List Token }
+language =
+    { name = "Bash"
+    , aliases = [ "bash", "sh", "shell", "zsh" ]
+    , tokenize = tokenize
+    }
+
+
+
+-- TOKENIZE
+
+
+{-| Tokenize Bash source code. -}
+tokenize : String -> List Token
+tokenize input =
+    case Parser.run tokenizer input of
+        Ok tokens ->
+            tokens
+
+        Err _ ->
+            [ Token Plain input ]
+
+
+tokenizer : Parser (List Token)
+tokenizer =
+    loop [] bashStep |> map List.reverse
+
+
+bashStep : List Token -> Parser (Step (List Token) (List Token))
+bashStep acc =
+    oneOf
+        [ Common.cLineComment "#" |> map (\t -> Loop (t :: acc))
+        , Common.doubleQuotedString |> map (\t -> Loop (t :: acc))
+        , Common.singleQuotedString |> map (\t -> Loop (t :: acc))
+        , bashVariable |> map (\t -> Loop (t :: acc))
+        , Common.numberLiteral |> map (\t -> Loop (t :: acc))
+        , bashOperator |> map (\t -> Loop (t :: acc))
+        , bashPunctuation |> map (\t -> Loop (t :: acc))
+        , bashIdentOrKeyword |> map (\t -> Loop (t :: acc))
+        , Common.whitespaceToken |> map (\t -> Loop (t :: acc))
+        , Common.unknownChar |> map (\t -> Loop (t :: acc))
+        , succeed (Done acc) |. end
+        ]
+
+
+
+-- VARIABLES
+
+
+bashVariable : Parser Token
+bashVariable =
+    oneOf
+        [ getChompedString
+            (succeed ()
+                |. symbol "${"
+                |. chompUntil "}"
+                |. symbol "}"
+            )
+            |> map (\s -> Token Variable s)
+        , getChompedString
+            (succeed ()
+                |. chompIf (\c -> c == '$')
+                |. chompWhile (\c -> Char.isAlphaNum c || c == '_')
+            )
+            |> map (\s -> Token Variable s)
+        ]
+
+
+
+-- KEYWORDS
+
+
+bashKeywords : Set String
+bashKeywords =
+    Set.fromList
+        [ "if", "then", "else", "elif", "fi", "for", "while", "until"
+        , "do", "done", "case", "esac", "in", "function", "select"
+        , "return", "exit", "break", "continue", "local", "declare"
+        , "export", "readonly", "unset", "shift", "trap"
+        ]
+
+
+bashBuiltins : Set String
+bashBuiltins =
+    Set.fromList
+        [ "echo", "printf", "read", "cd", "pwd", "ls", "cat", "grep"
+        , "sed", "awk", "find", "sort", "uniq", "wc", "head", "tail"
+        , "mkdir", "rm", "cp", "mv", "chmod", "chown", "test"
+        , "true", "false", "source", "eval", "exec"
+        ]
+
+
+bashIdentOrKeyword : Parser Token
+bashIdentOrKeyword =
+    getChompedString
+        (succeed ()
+            |. chompIf (\c -> Char.isAlpha c || c == '_')
+            |. chompWhile (\c -> Char.isAlphaNum c || c == '_')
+        )
+        |> map (\name ->
+            if Set.member name bashKeywords then
+                Token Keyword name
+            else if Set.member name bashBuiltins then
+                Token Builtin name
+            else
+                Token Variable name
+        )
+
+
+
+-- OPERATORS
+
+
+bashOperators : List String
+bashOperators =
+    [ ";;", "&&", "||", ">>", "<<", "|&"
+    , ">=", "<=", "!=", "==", "-eq", "-ne", "-lt", "-gt", "-le", "-ge"
+    , ">", "<", "|", "&", "=", "!"
+    ]
+
+
+bashOperator : Parser Token
+bashOperator =
+    Common.operatorOf bashOperators
+
+
+
+-- PUNCTUATION
+
+
+bashPunctuation : Parser Token
+bashPunctuation =
+    Common.punctuationOf "(){}[];,"

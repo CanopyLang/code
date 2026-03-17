@@ -1,0 +1,134 @@
+module Test.Language.Makefile exposing (main, tests)
+
+{-| Tests for the Makefile language tokenizer. -}
+
+import Basics exposing (..)
+import Code.Language.Makefile as Makefile
+import Code.Token exposing (Token(..), TokenType(..), concatTokens)
+import Expect
+import List
+import Test exposing (..)
+
+
+main : Test
+main =
+    tests
+
+
+tests : Test
+tests =
+    describe "Code.Language.Makefile"
+        [ keywordTests
+        , variableTests
+        , commentTests
+        , roundtripTests
+        ]
+
+
+
+-- HELPERS
+
+
+hasToken : TokenType -> String -> List Token -> Bool
+hasToken ttype text tokens =
+    List.any (\(Token t s) -> t == ttype && s == text) tokens
+
+
+
+-- KEYWORD TESTS
+
+
+keywordTests : Test
+keywordTests =
+    describe "keywords"
+        [ test "include is a keyword" <|
+            \() ->
+                Makefile.tokenize "include"
+                    |> hasToken Keyword "include"
+                    |> Expect.equal True
+        , test "ifdef is a keyword" <|
+            \() ->
+                Makefile.tokenize "ifdef"
+                    |> hasToken Keyword "ifdef"
+                    |> Expect.equal True
+        , test "endif is a keyword" <|
+            \() ->
+                Makefile.tokenize "endif"
+                    |> hasToken Keyword "endif"
+                    |> Expect.equal True
+        , test "else is a keyword" <|
+            \() ->
+                Makefile.tokenize "else"
+                    |> hasToken Keyword "else"
+                    |> Expect.equal True
+        , test "ifeq is a keyword" <|
+            \() ->
+                Makefile.tokenize "ifeq"
+                    |> hasToken Keyword "ifeq"
+                    |> Expect.equal True
+        ]
+
+
+
+-- VARIABLE TESTS
+
+
+variableTests : Test
+variableTests =
+    describe "variables"
+        [ test "$(CC) is a Variable" <|
+            \() ->
+                Makefile.tokenize "$(CC)"
+                    |> hasToken Variable "$(CC)"
+                    |> Expect.equal True
+        , test "$(CFLAGS) is a Variable" <|
+            \() ->
+                Makefile.tokenize "$(CFLAGS)"
+                    |> hasToken Variable "$(CFLAGS)"
+                    |> Expect.equal True
+        ]
+
+
+
+-- COMMENT TESTS
+
+
+commentTests : Test
+commentTests =
+    describe "comments"
+        [ test "hash comment" <|
+            \() ->
+                Makefile.tokenize "# comment"
+                    |> hasToken Comment "# comment"
+                    |> Expect.equal True
+        , test "comment after code" <|
+            \() ->
+                Makefile.tokenize "all: build # build target"
+                    |> hasToken Comment "# build target"
+                    |> Expect.equal True
+        ]
+
+
+
+-- ROUNDTRIP TESTS
+
+
+roundtripTests : Test
+roundtripTests =
+    describe "roundtrip"
+        [ test "variable assignment roundtrips" <|
+            \() ->
+                let source = "CC := gcc"
+                in concatTokens (Makefile.tokenize source)
+                    |> Expect.equal source
+        , test "include directive roundtrips" <|
+            \() ->
+                let source = "include config.mk"
+                in concatTokens (Makefile.tokenize source)
+                    |> Expect.equal source
+        , test "target with dependencies roundtrips" <|
+            \() ->
+                let source = "all: build test"
+                in concatTokens (Makefile.tokenize source)
+                    |> Expect.equal source
+        ]

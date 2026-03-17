@@ -1,0 +1,132 @@
+module Code.Language.Diff exposing (language, tokenize)
+
+
+{-| Tokenizer for unified diff/patch output. Handles hunk headers,
+file metadata lines, additions, deletions, and context lines.
+
+# Language
+@docs language, tokenize
+-}
+
+
+import Basics exposing (..)
+import Code.Language.Common as Common
+import Code.Token exposing (Token(..), TokenType(..))
+import List
+import Parser exposing (..)
+
+
+
+-- LANGUAGE
+
+
+{-| Diff language definition. -}
+language : { name : String, aliases : List String, tokenize : String -> List Token }
+language =
+    { name = "Diff"
+    , aliases = [ "diff", "patch" ]
+    , tokenize = tokenize
+    }
+
+
+
+-- TOKENIZE
+
+
+{-| Tokenize diff/patch output. -}
+tokenize : String -> List Token
+tokenize input =
+    case Parser.run tokenizer input of
+        Ok tokens ->
+            tokens
+
+        Err _ ->
+            [ Token Plain input ]
+
+
+tokenizer : Parser (List Token)
+tokenizer =
+    loop [] diffStep |> map List.reverse
+
+
+diffStep : List Token -> Parser (Step (List Token) (List Token))
+diffStep acc =
+    oneOf
+        [ diffHunkHeader |> map (\t -> Loop (t :: acc))
+        , diffMeta |> map (\t -> Loop (t :: acc))
+        , diffAddLine |> map (\t -> Loop (t :: acc))
+        , diffRemoveLine |> map (\t -> Loop (t :: acc))
+        , diffPlainLine |> map (\t -> Loop (t :: acc))
+        , Common.whitespaceToken |> map (\t -> Loop (t :: acc))
+        , succeed (Done acc) |. end
+        ]
+
+
+
+-- HUNK HEADERS
+
+
+diffHunkHeader : Parser Token
+diffHunkHeader =
+    getChompedString
+        (succeed ()
+            |. symbol "@@"
+            |. chompUntilEndOr "\n"
+        )
+        |> map (\s -> Token MetaKeyword s)
+
+
+
+-- FILE METADATA
+
+
+diffMeta : Parser Token
+diffMeta =
+    oneOf
+        [ getChompedString (succeed () |. symbol "---" |. chompUntilEndOr "\n") |> map (\s -> Token MetaKeyword s)
+        , getChompedString (succeed () |. symbol "+++" |. chompUntilEndOr "\n") |> map (\s -> Token MetaKeyword s)
+        , getChompedString (succeed () |. symbol "diff " |. chompUntilEndOr "\n") |> map (\s -> Token MetaKeyword s)
+        , getChompedString (succeed () |. symbol "index " |. chompUntilEndOr "\n") |> map (\s -> Token MetaKeyword s)
+        ]
+
+
+
+-- ADDITIONS
+
+
+diffAddLine : Parser Token
+diffAddLine =
+    getChompedString
+        (succeed ()
+            |. chompIf (\c -> c == '+')
+            |. chompUntilEndOr "\n"
+        )
+        |> map (\s -> Token StringLiteral s)
+
+
+
+-- DELETIONS
+
+
+diffRemoveLine : Parser Token
+diffRemoveLine =
+    getChompedString
+        (succeed ()
+            |. chompIf (\c -> c == '-')
+            |. chompUntilEndOr "\n"
+        )
+        |> map (\s -> Token Attribute s)
+
+
+
+-- CONTEXT LINES
+
+
+diffPlainLine : Parser Token
+diffPlainLine =
+    getChompedString
+        (succeed ()
+            |. chompIf (\c -> c /= '\n' && c /= '+' && c /= '-' && c /= '@')
+            |. chompUntilEndOr "\n"
+        )
+        |> map (\s -> Token Plain s)

@@ -1,0 +1,119 @@
+module Code.Language.Markdown exposing (language, tokenize)
+
+
+{-| Tokenizer for Markdown text. Handles headings, fenced code blocks,
+inline code spans, and HTML comments. Other markup is left as plain text
+since Markdown is highly context-dependent.
+
+# Language
+@docs language, tokenize
+-}
+
+
+import Basics exposing (..)
+import Code.Language.Common as Common
+import Code.Token exposing (Token(..), TokenType(..))
+import List
+import Parser exposing (..)
+
+
+
+-- LANGUAGE
+
+
+{-| Markdown language definition. -}
+language : { name : String, aliases : List String, tokenize : String -> List Token }
+language =
+    { name = "Markdown"
+    , aliases = [ "markdown", "md" ]
+    , tokenize = tokenize
+    }
+
+
+
+-- TOKENIZE
+
+
+{-| Tokenize Markdown text. -}
+tokenize : String -> List Token
+tokenize input =
+    case Parser.run tokenizer input of
+        Ok tokens ->
+            tokens
+
+        Err _ ->
+            [ Token Plain input ]
+
+
+tokenizer : Parser (List Token)
+tokenizer =
+    loop [] mdStep |> map List.reverse
+
+
+mdStep : List Token -> Parser (Step (List Token) (List Token))
+mdStep acc =
+    oneOf
+        [ mdCodeBlock |> map (\t -> Loop (t :: acc))
+        , Common.backtickString |> map (\t -> Loop (t :: acc))
+        , mdHeading |> map (\t -> Loop (t :: acc))
+        , htmlComment |> map (\t -> Loop (t :: acc))
+        , mdPlainText |> map (\t -> Loop (t :: acc))
+        , Common.whitespaceToken |> map (\t -> Loop (t :: acc))
+        , Common.unknownChar |> map (\t -> Loop (t :: acc))
+        , succeed (Done acc) |. end
+        ]
+
+
+
+-- CODE BLOCKS
+
+
+mdCodeBlock : Parser Token
+mdCodeBlock =
+    succeed identity
+        |. symbol "```"
+        |= getChompedString (chompUntil "```")
+        |. symbol "```"
+        |> map (\body -> Token StringLiteral ("```" ++ body ++ "```"))
+
+
+
+-- HEADINGS
+
+
+mdHeading : Parser Token
+mdHeading =
+    getChompedString
+        (succeed ()
+            |. chompIf (\c -> c == '#')
+            |. chompWhile (\c -> c == '#')
+            |. chompUntilEndOr "\n"
+        )
+        |> map (\s -> Token Keyword s)
+
+
+
+-- HTML COMMENTS
+
+
+htmlComment : Parser Token
+htmlComment =
+    succeed identity
+        |. symbol "<!--"
+        |= getChompedString (chompUntil "-->")
+        |. symbol "-->"
+        |> map (\body -> Token Comment ("<!--" ++ body ++ "-->"))
+
+
+
+-- PLAIN TEXT
+
+
+mdPlainText : Parser Token
+mdPlainText =
+    getChompedString
+        (succeed ()
+            |. chompIf (\c -> c /= '\n' && c /= '#' && c /= '`' && c /= '<')
+            |. chompWhile (\c -> c /= '\n' && c /= '#' && c /= '`' && c /= '<')
+        )
+        |> map (\s -> Token Plain s)

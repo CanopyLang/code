@@ -1,0 +1,174 @@
+module Code.Language.Html exposing (language, tokenize)
+
+
+{-| Tokenizer for HTML markup. Handles tags, attributes, comments,
+doctype declarations, and embedded text content.
+
+# Language
+@docs language, tokenize
+-}
+
+
+import Basics exposing (..)
+import Char
+import Code.Language.Common as Common
+import Code.Token exposing (Token(..), TokenType(..))
+import List
+import Parser exposing (..)
+
+
+
+-- LANGUAGE
+
+
+{-| HTML language definition. -}
+language : { name : String, aliases : List String, tokenize : String -> List Token }
+language =
+    { name = "HTML"
+    , aliases = [ "html", "htm" ]
+    , tokenize = tokenize
+    }
+
+
+
+-- TOKENIZE
+
+
+{-| Tokenize HTML source code. -}
+tokenize : String -> List Token
+tokenize input =
+    case Parser.run tokenizer input of
+        Ok tokens ->
+            tokens
+
+        Err _ ->
+            [ Token Plain input ]
+
+
+tokenizer : Parser (List Token)
+tokenizer =
+    loop [] htmlStep |> map List.reverse
+
+
+htmlStep : List Token -> Parser (Step (List Token) (List Token))
+htmlStep acc =
+    oneOf
+        [ htmlComment |> map (\t -> Loop (t :: acc))
+        , doctype |> map (\t -> Loop (t :: acc))
+        , closingTag |> map (\ts -> Loop (List.reverse ts ++ acc))
+        , openingTag |> map (\ts -> Loop (List.reverse ts ++ acc))
+        , Common.whitespaceToken |> map (\t -> Loop (t :: acc))
+        , plainText |> map (\t -> Loop (t :: acc))
+        , succeed (Done acc) |. end
+        ]
+
+
+
+-- COMMENTS AND DOCTYPE
+
+
+htmlComment : Parser Token
+htmlComment =
+    succeed identity
+        |. symbol "<!--"
+        |= getChompedString (chompUntil "-->")
+        |. symbol "-->"
+        |> map (\body -> Token Comment ("<!--" ++ body ++ "-->"))
+
+
+doctype : Parser Token
+doctype =
+    succeed identity
+        |. symbol "<!"
+        |= getChompedString (chompUntil ">")
+        |. symbol ">"
+        |> map (\body -> Token MetaKeyword ("<!" ++ body ++ ">"))
+
+
+
+-- TAGS
+
+
+closingTag : Parser (List Token)
+closingTag =
+    succeed (\name ->
+        [ Token Punctuation "</"
+        , Token Tag name
+        , Token Punctuation ">"
+        ]
+    )
+        |. symbol "</"
+        |= getChompedString (chompWhile isTagChar)
+        |. symbol ">"
+
+
+openingTag : Parser (List Token)
+openingTag =
+    succeed (\name attrs closing ->
+        [ Token Punctuation "<" , Token Tag name ]
+            ++ attrs
+            ++ [ Token Punctuation closing ]
+    )
+        |. symbol "<"
+        |= getChompedString (chompWhile isTagChar)
+        |= loop [] attrStep
+        |= oneOf
+            [ symbol "/>" |> map (\_ -> "/>")
+            , symbol ">" |> map (\_ -> ">")
+            ]
+
+
+isTagChar : Char -> Bool
+isTagChar c =
+    Char.isAlphaNum c || c == '-' || c == '_'
+
+
+attrStep : List Token -> Parser (Step (List Token) (List Token))
+attrStep acc =
+    oneOf
+        [ Common.whitespaceToken |> map (\t -> Loop (t :: acc))
+        , attrPair |> map (\ts -> Loop (List.reverse ts ++ acc))
+        , attrName |> map (\t -> Loop (t :: acc))
+        , succeed (Done (List.reverse acc))
+        ]
+
+
+attrName : Parser Token
+attrName =
+    getChompedString (chompIf isAttrStart |. chompWhile isAttrChar)
+        |> map (\name -> Token Attribute name)
+
+
+isAttrStart : Char -> Bool
+isAttrStart c =
+    Char.isAlpha c || c == '_' || c == ':'
+
+
+isAttrChar : Char -> Bool
+isAttrChar c =
+    Char.isAlphaNum c || c == '-' || c == '_' || c == ':' || c == '.'
+
+
+attrPair : Parser (List Token)
+attrPair =
+    succeed (\name val ->
+        [ Token Attribute name, Token Operator "=" ] ++ val
+    )
+        |= getChompedString (chompIf isAttrStart |. chompWhile isAttrChar)
+        |. symbol "="
+        |= oneOf
+            [ Common.doubleQuotedString |> map (\t -> [ t ])
+            , Common.singleQuotedString |> map (\t -> [ t ])
+            , getChompedString (chompWhile (\c -> c /= ' ' && c /= '>' && c /= '/'))
+                |> map (\v -> [ Token StringLiteral v ])
+            ]
+
+
+
+-- PLAIN TEXT
+
+
+plainText : Parser Token
+plainText =
+    getChompedString (chompIf (\c -> c /= '<') |. chompWhile (\c -> c /= '<'))
+        |> map (\t -> Token Plain t)

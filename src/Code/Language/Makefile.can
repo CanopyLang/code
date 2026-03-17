@@ -1,0 +1,171 @@
+module Code.Language.Makefile exposing (language, tokenize)
+
+
+{-| Tokenizer for Makefiles. Handles targets, variables, directives,
+assignment operators, and shell command syntax.
+
+# Language
+@docs language, tokenize
+-}
+
+
+import Basics exposing (..)
+import Char
+import Code.Language.Common as Common
+import Code.Token exposing (Token(..), TokenType(..))
+import List
+import Parser exposing (..)
+import Set exposing (Set)
+
+
+
+-- LANGUAGE
+
+
+{-| Makefile language definition. -}
+language : { name : String, aliases : List String, tokenize : String -> List Token }
+language =
+    { name = "Makefile"
+    , aliases = [ "makefile", "make" ]
+    , tokenize = tokenize
+    }
+
+
+
+-- TOKENIZE
+
+
+{-| Tokenize Makefile source code. -}
+tokenize : String -> List Token
+tokenize input =
+    case Parser.run tokenizer input of
+        Ok tokens ->
+            tokens
+
+        Err _ ->
+            [ Token Plain input ]
+
+
+tokenizer : Parser (List Token)
+tokenizer =
+    loop [] makeStep |> map List.reverse
+
+
+makeStep : List Token -> Parser (Step (List Token) (List Token))
+makeStep acc =
+    oneOf
+        [ Common.cLineComment "#" |> map (\t -> Loop (t :: acc))
+        , Common.doubleQuotedString |> map (\t -> Loop (t :: acc))
+        , Common.singleQuotedString |> map (\t -> Loop (t :: acc))
+        , makeVariable |> map (\t -> Loop (t :: acc))
+        , makeTarget |> map (\ts -> Loop (List.reverse ts ++ acc))
+        , Common.numberLiteral |> map (\t -> Loop (t :: acc))
+        , makeOperator |> map (\t -> Loop (t :: acc))
+        , makePunctuation |> map (\t -> Loop (t :: acc))
+        , makeIdentOrKeyword |> map (\t -> Loop (t :: acc))
+        , Common.whitespaceToken |> map (\t -> Loop (t :: acc))
+        , Common.unknownChar |> map (\t -> Loop (t :: acc))
+        , succeed (Done acc) |. end
+        ]
+
+
+
+-- VARIABLES
+
+
+makeVariable : Parser Token
+makeVariable =
+    oneOf
+        [ getChompedString
+            (succeed ()
+                |. symbol "$("
+                |. chompUntil ")"
+                |. symbol ")"
+            )
+            |> map (\s -> Token Variable s)
+        , getChompedString
+            (succeed ()
+                |. symbol "${"
+                |. chompUntil "}"
+                |. symbol "}"
+            )
+            |> map (\s -> Token Variable s)
+        , getChompedString
+            (succeed ()
+                |. chompIf (\c -> c == '$')
+                |. chompIf (\c -> Char.isAlphaNum c || c == '@' || c == '<' || c == '^' || c == '*' || c == '?' || c == '%')
+            )
+            |> map (\s -> Token Variable s)
+        ]
+
+
+
+-- TARGETS
+
+
+makeTarget : Parser (List Token)
+makeTarget =
+    backtrackable
+        (succeed (\name ->
+            [ Token Function name
+            , Token Punctuation ":"
+            ]
+        )
+            |= getChompedString
+                (succeed ()
+                    |. chompIf (\c -> Char.isAlpha c || c == '_' || c == '.' || c == '/')
+                    |. chompWhile (\c -> Char.isAlphaNum c || c == '_' || c == '.' || c == '/' || c == '-' || c == '%')
+                )
+            |. symbol ":"
+        )
+
+
+
+-- KEYWORDS
+
+
+makeKeywords : Set String
+makeKeywords =
+    Set.fromList
+        [ "include", "-include", "sinclude", "define", "endef", "undefine"
+        , "ifdef", "ifndef", "ifeq", "ifneq", "else", "endif"
+        , "override", "export", "unexport", "private", "vpath"
+        ]
+
+
+makeIdentOrKeyword : Parser Token
+makeIdentOrKeyword =
+    getChompedString
+        (succeed ()
+            |. chompIf (\c -> Char.isAlpha c || c == '_' || c == '-')
+            |. chompWhile (\c -> Char.isAlphaNum c || c == '_' || c == '-')
+        )
+        |> map (\name ->
+            if Set.member name makeKeywords then
+                Token Keyword name
+            else
+                Token Variable name
+        )
+
+
+
+-- OPERATORS
+
+
+makeOperators : List String
+makeOperators =
+    [ "::=", ":=", "?=", "+=", "!=", "=" ]
+
+
+makeOperator : Parser Token
+makeOperator =
+    Common.operatorOf makeOperators
+
+
+
+-- PUNCTUATION
+
+
+makePunctuation : Parser Token
+makePunctuation =
+    Common.punctuationOf "(){}[];,\\"
