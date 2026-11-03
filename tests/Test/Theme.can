@@ -6,7 +6,9 @@ has the correct name and defines styles for all token types. -}
 
 
 import Basics exposing (..)
-import Code.Theme exposing (Theme, github, oneDark, dracula, solarizedLight)
+import Code.Theme exposing (Theme, github, oneDark, dracula, solarizedLight, withContainer, extendContainer)
+import Css
+import Css.Value exposing (px, transparent, zero)
 import Expect
 import List
 import Test exposing (..)
@@ -23,6 +25,7 @@ tests =
     describe "Code.Theme"
         [ themeNameTests
         , styleCoverageTests
+        , customizationTests
         ]
 
 
@@ -115,4 +118,53 @@ themeStyleCoverage label theme =
             \() -> List.isEmpty theme.lineNumberGutter |> Expect.equal False
         , test "selection has styles" <|
             \() -> List.isEmpty theme.selection |> Expect.equal False
+        ]
+
+
+
+-- CUSTOMIZATION TESTS
+
+
+customContainer : List Css.Style
+customContainer =
+    [ Css.backgroundColor transparent, Css.padding (px 8) ]
+
+
+{-| `withContainer` replaces only the container; `extendContainer`
+appends to it. Every other field must be preserved untouched. -}
+customizationTests : Test
+customizationTests =
+    describe "customizing themes"
+        [ test "withContainer replaces container styles" <|
+            \() ->
+                (oneDark |> withContainer customContainer).container
+                    |> Expect.equal customContainer
+        , test "withContainer accepts an empty container" <|
+            \() ->
+                (oneDark |> withContainer []).container
+                    |> Expect.equal []
+        , test "withContainer preserves token styles and name" <|
+            \() ->
+                { oneDark | container = customContainer }
+                    |> Expect.equal (withContainer customContainer oneDark)
+        , test "withContainer keeps name" <|
+            \() ->
+                (oneDark |> withContainer customContainer).name
+                    |> Expect.equal "One Dark"
+        , test "extendContainer appends after existing container styles" <|
+            \() ->
+                (github |> extendContainer [ Css.borderRadius zero ]).container
+                    |> Expect.equal (github.container ++ [ Css.borderRadius zero ])
+        , test "extendContainer with no styles is identity" <|
+            \() ->
+                (dracula |> extendContainer [])
+                    |> Expect.equal dracula
+        , test "extendContainer leaves token styles untouched" <|
+            \() ->
+                (solarizedLight |> extendContainer customContainer).keyword
+                    |> Expect.equal solarizedLight.keyword
+        , test "withContainer then extendContainer composes" <|
+            \() ->
+                (oneDark |> withContainer customContainer |> extendContainer [ Css.borderRadius zero ]).container
+                    |> Expect.equal (customContainer ++ [ Css.borderRadius zero ])
         ]

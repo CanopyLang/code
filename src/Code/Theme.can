@@ -4,6 +4,8 @@ module Code.Theme exposing
     , oneDark
     , dracula
     , solarizedLight
+    , withContainer
+    , extendContainer
     )
 
 
@@ -17,6 +19,9 @@ no raw CSS strings, no `<style>` injection needed.
 
 # Built-in Themes
 @docs github, oneDark, dracula, solarizedLight
+
+# Customizing Themes
+@docs withContainer, extendContainer
 -}
 
 
@@ -57,6 +62,49 @@ type alias Theme =
     , lineNumberGutter : List Style
     , selection : List Style
     }
+
+
+
+-- CUSTOMIZING
+
+
+{-| Replace a theme's container styles entirely while keeping every
+token color, line-number and selection style. Use this when the code
+block must blend into its surroundings (e.g. a transparent background
+inside a card):
+
+    import Css
+    import Css.Value exposing (px, transparent)
+
+    cardTheme : Theme
+    cardTheme =
+        Code.Theme.oneDark
+            |> Code.Theme.withContainer
+                [ Css.backgroundColor transparent
+                , Css.padding (px 16)
+                ]
+
+Note that the replaced list no longer contains the theme's default
+font, padding or text color — include whatever you still need.
+-}
+withContainer : List Style -> Theme -> Theme
+withContainer styles theme =
+    { theme | container = styles }
+
+
+{-| Append styles to a theme's existing container styles. Later
+declarations win, so this tweaks individual properties (padding,
+border radius, ...) while keeping the rest of the theme's container:
+
+    import Css
+    import Css.Value exposing (zero)
+
+    Code.Theme.github
+        |> Code.Theme.extendContainer [ Css.borderRadius zero ]
+-}
+extendContainer : List Style -> Theme -> Theme
+extendContainer styles theme =
+    { theme | container = theme.container ++ styles }
 
 
 

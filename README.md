@@ -80,6 +80,31 @@ view source =
 
 ## Extending Themes
 
+Replace or extend a theme's container (background, padding, font, border)
+while keeping all of its token colors:
+
+```canopy
+import Css
+import Css.Value exposing (px, transparent, zero)
+import Code.Theme
+
+-- Code blocks that blend into any parent card
+cardTheme =
+    Code.Theme.oneDark
+        |> Code.Theme.withContainer
+            [ Css.backgroundColor transparent
+            , Css.padding (px 16)
+            ]
+
+-- Keep GitHub's container, just square the corners
+squareGithub =
+    Code.Theme.github
+        |> Code.Theme.extendContainer [ Css.borderRadius zero ]
+```
+
+`Theme` is a plain record, so any other field can be overridden with record
+update syntax:
+
 ```canopy
 import Css
 import Css.Value exposing (underline)
